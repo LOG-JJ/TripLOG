@@ -10,7 +10,9 @@
   const timeColors = { stay:'#bce6fb',transit:'#f7afc7' };
   function donutPanel({ id, title, rows, total, caption, format, action, note = '', showTotal = false }) {
     const summary = rows.map(row => `${row.name} ${format(row.amount)}, ${row.percent}%`).join(', ');
-    return `<section class="rd-category-section rp-panel"><h2>${text(title)}</h2><div class="rd-donut-layout"><div class="rd-donut-wrap${showTotal?' rp-donut-total':''}"><canvas id="${id}" role="img" aria-label="${text(summary || '아직 입력된 기록 없음')}"></canvas><div><b>${text(total)}</b><span>${text(caption)}</span></div></div><ul class="rd-legend">${rows.map(row => {
+    const center = caption ? `<div><b>${text(total)}</b><span>${text(caption)}</span></div>`
+      : `<div class="rp-donut-amount" role="group" aria-label="총 지출"><b style="--rp-amount-length:${total.length}">${text(total)}</b></div>`;
+    return `<section class="rd-category-section rp-panel"><h2>${text(title)}</h2><div class="rd-donut-layout"><div class="rd-donut-wrap${showTotal?' rp-donut-total':''}"><canvas id="${id}" role="img" aria-label="${text(summary || '아직 입력된 기록 없음')}"></canvas>${center}</div><ul class="rd-legend">${rows.map(row => {
       const content = `<span style="background:${row.color}"></span><b>${text(row.name)}</b><strong>${text(format(row.amount))}</strong><small>${row.ratio > 0 && !row.percent ? '1% 미만' : row.percent+'%'}</small>`;
       return `<li>${action ? `<button type="button" class="rp-legend-item" data-rd-action="${action}" data-category="${text(row.name)}">${content}</button>` : `<div class="rp-legend-item">${content}</div>`}</li>`;
     }).join('')}</ul></div>${note?`<p class="rd-muted">${text(note)}</p>`:''}</section>`;
@@ -55,7 +57,7 @@
     if(itinerary) { renderPlanAnalytics();return; }
     renderReportSummary(analysisData().data,cost);
     const rows=M().categoryShares(state.entries);
-    $('#rdReportExpenses').innerHTML='<div class="rp-analysis-grid">'+donutPanel({id:'rdDonut',title:'어디에 가장 많이 썼나요?',rows,total:money(cost.total),caption:'총 지출',format:money,action:'report-category',note:cost.refunds<0?'환불 '+money(Math.abs(cost.refunds))+' 반영 · 지출 구성은 환불 전 금액 기준':''})+renderPaymentTrend(cost)+'</div>';
+    $('#rdReportExpenses').innerHTML='<div class="rp-analysis-grid">'+donutPanel({id:'rdDonut',title:'어디에 가장 많이 썼나요?',rows,total:money(cost.total),format:money,action:'report-category',note:cost.refunds<0?'환불 '+money(Math.abs(cost.refunds))+' 반영 · 지출 구성은 환불 전 금액 기준':''})+renderPaymentTrend(cost)+'</div>';
     drawDonut(rows);
   }
   let analysisTrip = '', analysisReturn = null, missingDialog;

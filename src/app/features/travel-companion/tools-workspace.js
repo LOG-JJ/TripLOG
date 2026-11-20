@@ -29,7 +29,8 @@
   }
   function error(message='') { $('#ctToolError').textContent=message; }
   function footer(tool) {
-    const close=V().action('닫기','close','ex-secondary');
+    const hasAction = ['timezone', 'wifi', 'calendar'].includes(tool);
+    const close = V().action('닫기', 'close', hasAction ? 'ex-secondary' : 'ex-primary');
     if(tool==='timezone') return close+`<button type="submit" form="ctZoneForm" class="ex-button ex-primary" id="ctZoneSave"${editable()?'':' disabled'}>적용</button>`;
     if(tool==='wifi') return close+'<button type="submit" form="ctWifiForm" class="ex-button ex-primary">QR 만들기</button>';
     if(tool==='calendar') return close+V().action(icon('download-simple')+' 캘린더 파일 저장','calendar-save','ex-primary');
@@ -46,7 +47,7 @@
   function open(tool) {
     if(!titles[tool]) return;
     if(dialog.open) dialog.close();
-    context={tool,trip:state.id,account:account()};dialog.tripId=state.id;category='temperature';packingFilter='all';
+    context={tool,trip:state.id,account:account()};dialog.tripId=state.id;dialog.dataset.tool=tool;category='temperature';packingFilter='all';
     $('#ctToolTitle').textContent=titles[tool];$('#ctToolBody').innerHTML=V()[tool](state,packingFilter);$('#ctToolFooter').innerHTML=footer(tool);error();controls();
     window.TripLog.ui.dialog.open(dialog);
     if(tool==='packing') refresh();
@@ -57,31 +58,93 @@
     if(tool==='units') updateUnitOptions();
   }
   function updateZone() {
-    try { $('#ctZonePreview').textContent=new Intl.DateTimeFormat('ko-KR',{timeZone:$('#ctZone').value,dateStyle:'medium',timeStyle:'short'}).format(new Date());error(); }
-    catch (_) {$('#ctZonePreview').textContent='시간대를 선택해 주세요';}
+    const select = $('#ctZone'), timeZone = select.value, preview = $('#ctZonePreview');
+    try {
+      const now = new Date();
+      const { date, time } = M().parts(now, timeZone);
+      const offset = new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'longOffset' })
+        .formatToParts(now).find(part => part.type === 'timeZoneName').value.replace('GMT', 'UTC');
+      const destination = M().destination(state);
+      const scene = destination?.zone === timeZone ? window.TripLog.shared.destinationScenes.resolve(state) : null;
+      const artwork = scene?.dedicated && `<img class="ct-zone-art" src="${t(scene.src)}" data-trip-scene data-scene-fallback="${t(scene.fallbackSrc)}" data-scene-universal="${t(scene.universalSrc)}" width="64" height="48" alt="">`;
+      preview.innerHTML = `<div class="ct-zone-city">
+          ${artwork || '<i class="ph ph-globe ct-zone-symbol" aria-hidden="true"></i>'}
+          <span><strong>${t(zoneName(select))}</strong><small>${t(timeZone)}</small></span>
+        </div>
+        <div class="ct-zone-offset"><span class="ct-badge">${t(offset)}</span></div>
+        <span class="ct-result-label">현재 현지 시간</span>
+        <time class="ct-zone-clock" datetime="${now.toISOString()}">${time}</time>
+        <span class="ct-zone-date">${V().dateLabel(date)}</span>`;
+      error();
+    } catch (_) { preview.textContent = '시간대를 선택해 주세요'; }
   }
-  function calendarItems() {return state.itineraryItems.filter(item=>$('[name=ctCalendarRange]:checked').value==='all'||item.date===$('#ctCalendarDate').value);}
+  function zoneName(select) {
+    return select.selectedOptions[0]?.textContent.split(' · ')[0] || '';
+  }
+  function calendarItems() {
+    const all = $('[name=ctCalendarRange]:checked').value === 'all';
+    return sortItineraryItems(state.itineraryItems.filter(item => all || item.date === $('#ctCalendarDate').value));
+  }
   function updateCalendar() {
-    const rows=calendarItems(),all=$('[name=ctCalendarRange]:checked').value==='all';
-    $('#ctCalendarDateField').hidden=all;
-    $('#ctCalendarPreview').innerHTML=`<h2>일정 미리보기 <small>${rows.length}개</small></h2><ul class="ct-calendar-list">${rows.slice(0,5).map(row=>`<li><time>${t(V().dateLabel(row.date))}<small>${t(row.time||'종일')}${row.endTime?' – '+t(row.endTime):''}</small></time><span>${t(row.place)}</span></li>`).join('')||'<li>내보낼 일정이 없어요</li>'}</ul>${rows.length>5?'<p class="ct-muted">외 '+(rows.length-5)+'개 일정</p>':''}`;
-    $('[data-tool-action=calendar-save]').disabled=!rows.length||!C().defaultZone(state);
+    const rows = calendarItems(), groups = new Map(), previewLimit = 5;
+    $('#ctCalendarDateField').hidden = $('[name=ctCalendarRange]:checked').value === 'all';
+    for (const row of rows.slice(0, previewLimit)) {
+      if (!groups.has(row.date)) groups.set(row.date, []);
+      groups.get(row.date).push(row);
+    }
+    const dates = Array.from(groups, ([date, items]) => `<div class="ct-calendar-day">
+      <h3>${C().validDate(date) ? `<time datetime="${t(date)}">${V().dateLabel(date)}</time>` : V().dateLabel(date)}</h3>
+      <ul>${items.map(row => `<li><span class="ct-calendar-time">${t(row.time || '종일')}${row.endTime ? `<small>– ${t(row.endTime)}</small>` : ''}</span><span>${t(row.place)}</span></li>`).join('')}</ul>
+    </div>`).join('');
+    $('#ctCalendarPreview').innerHTML = `<h2>일정 미리보기 <small>${rows.length}개</small></h2>
+      <div class="ct-calendar-list">${dates || '<p class="ct-muted">내보낼 일정이 없어요</p>'}</div>
+      ${rows.length > previewLimit ? `<p class="ct-muted">외 ${rows.length - previewLimit}개 일정</p>` : ''}`;
+    $('[data-tool-action=calendar-save]').disabled = !rows.length || !C().defaultZone(state);
   }
   async function updateSun() {
     const current=context,city=M().cityList(state).find(row=>row.id===$('#ctSunCity').value),date=$('#ctSunDate').value;
-    if(!city) {$('#ctSunResult').innerHTML='<p class="ct-muted">도시를 선택해 주세요.</p>';return;}
+    if(!city) {$('#ctSunResult').innerHTML='<p class="ct-muted">도시를 선택해 주세요.</p>';error();return;}
     try {
       const library=await libraries();if(context!==current||!dialog.open||city.id!==$('#ctSunCity')?.value||date!==$('#ctSunDate')?.value)return;
-      const sun=M().solar(city,date,library.sunCalc),duration=minutes=>`${Math.floor(minutes/60)}시간 ${minutes%60}분`;
-      if(sun.polar) {$('#ctSunResult').innerHTML=`<div class="ct-result ct-blue">${icon('sun')}<strong>${sun.polar}</strong><span>이 날짜에는 해가 ${sun.polar==='백야'?'지지':'뜨지'} 않아요.</span></div>`;return;}
-      const x=24+sun.progress*252,y=126-Math.sin(sun.progress*Math.PI)*88;
-      $('#ctSunResult').innerHTML=`<div class="ct-sun-arc" aria-hidden="true"><svg viewBox="0 0 300 150"><path d="M24 126 Q150 -48 276 126" fill="none" stroke="#f3c231" stroke-width="2" stroke-dasharray="5 5"/><path d="M24 126 Q150 -48 276 126Z" fill="#fff5c3"/><path d="M14 128H286" stroke="#91b9d8" stroke-width="2"/>${sun.today?`<circle cx="${x}" cy="${y}" r="11" fill="#ffcf32" stroke="#d89c1a"/>`:''}</svg></div><div class="ct-sun-times"><div>${icon('sun-horizon')}<span>일출</span><strong>${sun.sunrise}</strong></div><div>${icon('sun-horizon')}<span>일몰</span><strong>${sun.sunset}</strong></div></div><div class="ct-sun-stats"><div class="ct-result ct-blue"><span>${icon('sun')} 낮 길이</span><strong>${duration(sun.minutes)}</strong></div>${sun.today?`<div class="ct-result ct-pink"><span>${icon('clock')} ${sun.untilSunset>0?'일몰까지':'오늘의 일몰'}</span><strong>${sun.untilSunset>0?duration(sun.untilSunset):'해가 졌어요'}</strong></div>`:''}</div><p class="ct-muted">${t(city.name)} · ${t(city.zone)} · 도시 중심 기준</p>`;error();
-    }catch(problem){if(context===current&&dialog.open)error(problem.message);}
+      const now = new Date(), sun = M().solar(city, date, library.sunCalc, now);
+      const duration = minutes => `${Math.floor(minutes / 60)}시간 ${minutes % 60}분`;
+      if (sun.polar) {
+        $('#ctSunResult').innerHTML = `<div class="ct-polar ct-tinted ct-tinted--blue">${icon('sun')}<strong>${sun.polar}</strong><span>이 날짜에는 해가 ${sun.polar === '백야' ? '지지' : '뜨지'} 않아요.</span></div>`;
+        error();
+        return;
+      }
+      const visibleSun = sun.today && sun.progress > 0 && sun.progress < 1;
+      const localTime = visibleSun ? M().parts(now, city.zone).time : '';
+      $('#ctSunResult').innerHTML = `<div class="ct-panel ct-sun-panel">
+        <div class="ct-sun-zone"><span class="ct-sr-only">기준 시간대 </span><span>${t(city.zone)}</span></div>
+        ${V().sunChart(sun, date, localTime)}
+      </div>
+      <dl class="ct-sun-lengths ct-tinted">
+        <div><dt>${icon('sun')}낮 길이</dt><dd>${duration(sun.minutes)}</dd></div>
+        <div><dt>${icon('moon')}밤 길이</dt><dd>${duration(24 * 60 - sun.minutes)}</dd></div>
+      </dl>`;
+      error();
+    } catch (problem) {
+      if (context !== current || !dialog.open || city.id !== $('#ctSunCity')?.value || date !== $('#ctSunDate')?.value) return;
+      $('#ctSunResult').replaceChildren();
+      error(problem.message);
+    }
   }
   function updateTime() {
     try {
-      const result=M().convertTime($('#ctTimeDate').value,$('#ctTimeClock').value,$('#ctTimeFrom').value,$('#ctTimeTo').value);
-      $('#ctTimeResult').innerHTML=`<div class="ct-result ct-pink"><span>${result.dayDiff<0?'전날':result.dayDiff>0?'다음 날':'같은 날'} · ${t($('#ctTimeTo').selectedOptions[0].textContent)}</span><output class="ct-time-output"><time datetime="${result.date}">${V().dateLabel(result.date)}</time><b>${result.time}</b></output><small>기준 시각과 ${result.delta>0?'+':''}${result.delta}시간</small></div>`;error();
+      const from = $('#ctTimeFrom'), to = $('#ctTimeTo'), date = $('#ctTimeDate').value, time = $('#ctTimeClock').value;
+      if (!from.value || !to.value) throw new Error('시간대를 선택해 주세요.');
+      const result = M().convertTime(date, time, from.value, to.value);
+      const rollover = result.dayDiff < 0 ? '전날' : result.dayDiff > 0 ? '다음 날' : '같은 날';
+      const change = result.delta === 0 ? '시차 없음' : `${result.delta > 0 ? '+' : '−'}${Math.abs(result.delta)}시간`;
+      const row = (select, value, day) => `<div><span>${t(zoneName(select))}</span>
+        <time datetime="${t(day)}T${t(value)}"><strong>${t(value)}</strong><small>${V().dateLabel(day)}</small></time></div>`;
+      $('#ctTimeResult').innerHTML = `<div class="ct-time-comparison ct-panel">
+        ${row(from, time, date)}
+        ${row(to, result.time, result.date)}
+        <div class="ct-time-difference"><span class="ct-badge"${result.dayDiff ? ' data-rollover' : ''}>${rollover}</span><b>${change}</b></div>
+      </div>`;
+      error();
     }catch(problem){$('#ctTimeResult').replaceChildren();error(problem.message);}
   }
   function updateUnitOptions(from) {
@@ -91,7 +154,12 @@
   }
   function updateUnit() {
     const from=$('#ctUnitFrom').value,to=M().units[category].find(([unit])=>unit!==from)[0],result=M().convertUnit($('#ctUnitValue').value,category,from);
-    $('#ctUnitResult').innerHTML=`<span>변환 결과</span><output>${result===null?'—':new Intl.NumberFormat('ko-KR',{maximumFractionDigits:4}).format(result)} <small>${t(to)}</small></output>`;
+    const formatted = result === null ? '—' : new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 }).format(result);
+    $('#ctUnitResult').innerHTML = `<span>변환 결과</span><output><strong>${formatted}</strong><small>${t(to)}</small></output>`;
+    const [[base], [alternate]] = M().units[category];
+    const reference = category === 'temperature' ? `0 ${base} = ${M().convertUnit('0', category, base)} ${alternate}`
+      : `1 ${alternate} = ${M().convertUnit('1', category, alternate)} ${base}`;
+    $('#ctUnitReference').textContent = reference;
     error(result===null?'변환할 숫자를 확인해 주세요.':'');
   }
   async function submit(event) {
@@ -110,16 +178,26 @@
         // A newer input invalidates the pending render and clears a stale QR.
         if(payload!==M().wifiPayload(form.elements.ssid.value,form.elements.password.value,form.elements.security.value))return;
         const qr=library.qrcode(0,'M');qr.addData(payload,'Byte');qr.make();
-        $('#ctWifiQr').innerHTML=qr.createSvgTag({cellSize:4,margin:16,scalable:true});
+        $('#ctWifiQr').innerHTML = qr.createSvgTag({cellSize:4,margin:16,scalable:true}) + `<strong>${icon('wifi-high')}${t(form.elements.ssid.value)}</strong>`;
+        $('#ctWifiQr').dataset.ready = 'true';
         $('#ctWifiQr svg').setAttribute('role','img');$('#ctWifiQr svg').setAttribute('aria-label','Wi-Fi 연결 QR 코드');error();
       }
     }catch(problem){if(context===current)error(problem.message||'QR을 만들지 못했어요. 입력 길이를 확인해 주세요.');}
     finally{zoneSaving=false;if($('#ctZoneSave'))$('#ctZoneSave').disabled=!editable();}
   }
+  function clearWifiQr() {
+    const qr = $('#ctWifiQr'), noPassword = $('#ctWifiSecurity').value === 'nopass';
+    delete qr.dataset.ready;
+    qr.innerHTML = icon('qr-code') + '<span>QR 만들기를 눌러 주세요</span>';
+    $('#ctWifiPassword').disabled = noPassword;
+    $('[data-tool-action=wifi-reveal]').disabled = noPassword;
+    error();
+  }
   function setup(callbacks) {
     if(dialog)return;options=callbacks;
     dialog=window.TripLog.ui.dialog.create({id:'ctToolDialog',labelledBy:'ctToolTitle',className:'rd-dialog tt-dialog ct-dialog',
-      markup:`<header class="tt-header"><img class="tt-logo" src="src/assets/triplog-wordmark.png" alt="TripLOG">${V().action(icon('x'),'close','ct-close','aria-label="닫기"')}</header><div class="tt-scroll ct-body"><h1 id="ctToolTitle" tabindex="-1"></h1><div id="ctToolBody"></div><p id="ctToolError" role="alert"></p></div><footer id="ctToolFooter" class="ct-footer"></footer>`,
+      markup:`<header class="tt-header"><h1 id="ctToolTitle" tabindex="-1"></h1>${V().action(icon('x'),'close','ct-close','aria-label="닫기"')}</header><div class="tt-scroll ct-body"><div id="ctToolBody"></div><p id="ctToolError" role="alert"></p></div><footer id="ctToolFooter" class="ct-footer"></footer>`,
+      fallbackFocus: () => $(`.ct-tool[data-tool-action="${dialog.dataset.tool}"]`),
       onClose:()=>{if(!dialog.open){context=null;$('#ctToolBody').replaceChildren();error();}}});
     document.addEventListener('click',event=>{
       const target=event.target.closest('[data-tool-action]');if(!target)return;
@@ -132,7 +210,7 @@
       if(action==='unit-swap')updateUnitOptions(M().units[category].find(([unit])=>unit!==$('#ctUnitFrom').value)[0]);
       if(action==='calendar-save') {
         try{const trip={...state,itineraryItems:calendarItems()},content=C().createCalendar(trip,C().defaultZone(state));
-          const url=URL.createObjectURL(new Blob([content],{type:'text/calendar;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download=(state.tripName||'여행일정').replace(/[\\/:*?"<>|]/g,'_')+'.ics';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);error();showToast('캘린더 파일을 저장했어요.');
+          const url=URL.createObjectURL(new Blob([content],{type:'text/calendar;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download=V().calendarFilename(state);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);error();showToast('캘린더 파일을 저장했어요.');
         }catch(problem){error(problem.message);}
       }
     });
@@ -145,11 +223,11 @@
       if(id==='ctUnitCountry')updateUnitOptions();
       if(id==='ctUnitFrom')updateUnit();
       if(event.target.name==='ctCalendarRange'||id==='ctCalendarDate')updateCalendar();
-      if(id==='ctWifiSecurity'){$('#ctWifiQr').innerHTML=icon('qr-code')+'<span>QR 만들기를 눌러 주세요</span>';$('#ctWifiPassword').disabled=event.target.value==='nopass';error();}
+      if(id==='ctWifiSecurity')clearWifiQr();
     });
     dialog.addEventListener('input',event=>{
       if(event.target.id==='ctUnitValue')updateUnit();
-      if(event.target.closest('#ctWifiForm')){$('#ctWifiQr').innerHTML=icon('qr-code')+'<span>QR 만들기를 눌러 주세요</span>';error();$('#ctWifiPassword').disabled=$('#ctWifiSecurity').value==='nopass';}
+      if(event.target.matches('#ctWifiSsid,#ctWifiPassword'))clearWifiQr();
     });
     const refreshClock=()=>{if(document.hidden||!dialog.open||!sameScope())return;if(context.tool==='sun')updateSun();if(context.tool==='timezone')updateZone();};
     setInterval(refreshClock,60000);

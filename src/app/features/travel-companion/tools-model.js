@@ -68,7 +68,8 @@
     const noon=instant(date,'12:00',city.zone), times=sunCalc.getTimes(noon,city.lat,city.lon);
     const valid=value => value instanceof Date && Number.isFinite(value.getTime());
     if (!valid(times.sunrise) || !valid(times.sunset)) return { polar:sunCalc.getPosition(noon,city.lat,city.lon).altitude > 0 ? '백야' : '극야' };
-    return { sunrise:parts(times.sunrise,city.zone).time,sunset:parts(times.sunset,city.zone).time,
+    const rise = parts(times.sunrise, city.zone), set = parts(times.sunset, city.zone);
+    return { sunrise:rise.time,sunset:set.time,sunriseDate:rise.date,sunsetDate:set.date,
       minutes:Math.round((times.sunset-times.sunrise)/60000),today:parts(now,city.zone).date===date,
       untilSunset:Math.ceil((times.sunset-now)/60000),progress:Math.max(0,Math.min(1,(now-times.sunrise)/(times.sunset-times.sunrise))) };
   }

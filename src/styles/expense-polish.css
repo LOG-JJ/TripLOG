@@ -127,6 +127,16 @@ body.rd-app #rdExpenseEditor.ex-editor #lodgingPreview.is-error { grid-column: 1
   body.rd-app .ex-row-copy .ex-note { grid-column: 2 / -1; grid-row: 3; margin: 0; font-size: 11px; }
   body.rd-app .ex-row-copy .ex-note.is-empty, .ex-note .ex-desktop-period { display: none; }
   body.rd-app .ex-table :is(.ex-row-edit, .ex-row-payment) { display: none; }
+  body.rd-app #budgetPage .ex-table tr {
+    grid-template-rows: auto auto;
+    align-content: start;
+    row-gap: 3px;
+    min-height: 68px;
+  }
+  body.rd-app #budgetPage .ex-table .ex-entry-title { align-self: center; }
+  /* The full-size reorder handle sits beside both lines of expense details. */
+  body.rd-app #budgetPage .ex-table.has-reorder-handles .ex-row-edit { grid-row: 1 / 3; }
+  body.rd-app #budgetPage .ex-table.has-reorder-handles .ex-row-date { grid-column: 2 / -2; }
   body.rd-app .ex-mobile-add .ex-button { min-height: 44px; font-size: 14px; }
 }
 @media (max-width: 359px) {

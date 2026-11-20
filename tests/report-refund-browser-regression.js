@@ -127,6 +127,33 @@ async function main() {
     await page.locator('#rdReportExpenseTab').click();
     assert.deepEqual(await page.locator('#rdReportExpenses .rd-bar-date').allTextContents(), expectedDates);
     assert.equal(await page.evaluate(() => JSON.stringify(state.entries)), pretripBefore, 'Report grouping preserves original expense records and payment dates');
+    const donut = page.locator('#rdDonut + .rp-donut-amount');
+    for (const total of [1_286_800, 9_999_999]) {
+      await page.evaluate(total => {
+        state.entries = [['교통', 350_000], ['식비', 450_000], ['숙소', total - 850_000], ['관광', 50_000]]
+          .map(([category, amount], id) => ({ id: `donut-${id}`, category, amount, date: '2026-10-13' }));
+        render();
+      }, total);
+      assert.equal(await donut.innerText(), `${total.toLocaleString('ko-KR')}원`);
+      for (const width of [320, 390, 850, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const fits = await donut.locator('b').evaluate(amount => {
+          const chart = amount.closest('.rd-donut-wrap').getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(amount);
+          const lines = [...range.getClientRects()];
+          const middleX = chart.left + chart.width / 2, middleY = chart.top + chart.height / 2;
+          const radius = chart.width * 105 / 400;
+          return lines.length === 1 && [lines[0].left, lines[0].right].every(x =>
+            [lines[0].top, lines[0].bottom].every(y => Math.hypot(x - middleX, y - middleY) < radius - 1));
+        });
+        assert(fits, `${total}원 fits on one line inside the donut at ${width}px`);
+        if (total === 1_286_800 && width === 390) {
+          await donut.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          await page.locator('.rd-donut-wrap:has(#rdDonut)').screenshot({ path: path.join(output, 'donut-total-390.png'), animations: 'disabled' });
+        }
+      }
+    }
     await page.evaluate(() => { state.entries = [{ id: 'pretrip-only-refund', date: '__pretrip__', paymentDate: '2026-10-13', amount: -1000 }]; render(); });
     assert.deepEqual(await page.locator('#rdReportExpenses .rd-bar-date').allTextContents(), ['사전구매']);
     assert.deepEqual(await page.locator('#rdReportExpenses .rd-bar-amount').allTextContents(), ['-1,000원']);

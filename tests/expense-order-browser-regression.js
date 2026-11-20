@@ -119,13 +119,33 @@ async function main() {
 
     const { page: mobile, context: mobileContext } = await createPage(true);
     const assertAmountHandle = async () => {
-      const boxes = await mobile.locator('#rdExpenseList tr').evaluateAll(rows => rows.map(row => {
-        const amount = row.querySelector('.ex-row-amount').getBoundingClientRect(), handle = row.querySelector('.ex-drag-handle').getBoundingClientRect();
-        return { id: row.dataset.id, right: handle.left >= amount.right - 1, aligned: handle.top < amount.bottom && amount.top < handle.bottom, fits: handle.right <= innerWidth + 1, width: handle.width, height: handle.height };
-      }));
+      // Measure in the same frame that confirms the ledger is visible.
+      // Startup can briefly hide it again after the first visible-handle wait.
+      const layout = await mobile.waitForFunction(() => {
+        const ledger = document.querySelector('#budgetPage:not([hidden]) #rdExpenseList');
+        if (!ledger?.clientWidth || !ledger.rows.length) return false;
+        return [...ledger.rows].map(row => {
+          const amount = row.querySelector('.ex-row-amount').getBoundingClientRect();
+          const handle = row.querySelector('.ex-drag-handle').getBoundingClientRect();
+          const title = row.querySelector('.ex-entry-title').getBoundingClientRect();
+          const date = row.querySelector('.ex-row-date').getBoundingClientRect();
+          const note = row.querySelector('.ex-note:not(.is-empty)')?.getBoundingClientRect();
+          return { id: row.dataset.id, right: handle.left >= amount.right - 1, aligned: handle.top < amount.bottom && amount.top < handle.bottom,
+            fits: handle.right <= innerWidth + 1, width: handle.width, height: handle.height, titleToDate: date.top - title.bottom,
+            dateToNote: note ? note.top - date.bottom : null };
+        });
+      });
+      const boxes = await layout.jsonValue();
+      await layout.dispose();
       assert(boxes.every(box => box.right && box.aligned && box.fits && box.width >= 44 && box.height >= 44), `Move handles stay to the right of amounts: ${JSON.stringify(boxes)}`);
+      return boxes;
     };
-    await assertAmountHandle();
+    const mobileLayout = await assertAmountHandle();
+    for (const id of ['a', 'd']) {
+      const spacing = mobileLayout.find(row => row.id === id);
+      assert(spacing.titleToDate >= 0 && spacing.titleToDate <= 6, 'Payment metadata stays close to the expense title');
+      if (spacing.dateToNote !== null) assert(spacing.dateToNote >= 0 && spacing.dateToNote <= 6, 'The note follows payment metadata without overlap');
+    }
     await mobile.evaluate(() => { window.orderPointerEvents = []; for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) document.addEventListener(name, event => window.orderPointerEvents.push({ name, type: event.pointerType, primary: event.isPrimary, button: event.button, id: event.pointerId, target: event.target.closest('.ex-drag-handle')?.getAttribute('aria-label'), y: event.clientY }), true); });
     const client = await mobileContext.newCDPSession(mobile);
     await mobile.evaluate(() => window.scrollTo({ top: 260, behavior: 'instant' }));
