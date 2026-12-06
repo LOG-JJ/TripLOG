@@ -75,24 +75,64 @@
   .st-member dt { font-size: 10px; }
 }
 .rd-app #rdSettlement button:disabled { opacity: .5; cursor: not-allowed; }
+.st-filters { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.st-filter-fields { display: grid; flex: 1; grid-template-columns: repeat(3, minmax(0, 150px)); gap: 8px; }
+.st-filter-fields .custom-select { min-width: 0; }
+.rd-app .st-filter-fields .custom-select-button { min-height: 44px; height: 44px; gap: 5px; padding: 0 10px; border: 1px solid #a8bed2; border-radius: 9px; background: #f5faff; box-shadow: none; font-size: 14px; font-weight: 600; }
+.rd-app .st-filter-fields :is(.is-filtered, .is-open) .custom-select-button { border-color: #83aada; background: #e1efff; }
+.st-filter-fields .custom-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-filter-fields .custom-select-chevron { flex-shrink: 0; }
+.rd-app .st-filter-fields .custom-select-option { min-height: 44px; padding-inline: 9px; font-size: 13px; white-space: normal; }
+.rd-app .st-filter-fields .custom-select-option[aria-selected="true"] { background: #e1efff; color: var(--text); }
+.st-filter-results { display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
+.st-filter-count { color: var(--text); font-size: 13px; font-weight: 650; }
+.rd-app .st-filter-reset { color: #285f9d; min-height: 44px; padding: 0 4px; }
+.st-filter-empty { padding-block: 48px; }
 .st-ledger { margin-top: 4px; }
-.ex-table.is-settlement th:last-child { width: 122px; }
-.rd-app .ex-table.is-settlement .st-split-toggle { display: inline-flex; justify-content: flex-end; gap: 8px; width: 100%; padding-inline: 9px; font-size: 12px; font-weight: 500; }
-.st-ledger-payer { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
-.st-ledger-mode-mobile { display: none !important; }
+.ex-table.is-settlement th:nth-child(3) { width: clamp(85px, 10vw, 105px); }
+.ex-table.is-settlement th:nth-child(4) { width: clamp(88px, 11vw, 110px); }
+.ex-table.is-settlement .ex-payer-heading { width: clamp(60px, 7vw, 84px); }
+.ex-table.is-settlement .ex-amount-heading { width: clamp(106px, 14vw, 142px); }
+.ex-table.is-settlement th:last-child { width: clamp(148px, 19vw, 210px); }
+.rd-app .ex-table.is-settlement .st-split-toggle { display: inline-flex; justify-content: center; width: 40px; flex-shrink: 0; }
+.st-ledger .ex-row-actions { align-items: center; }
+.st-split-desktop { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.st-split-mobile { display: none; }
+.st-split-preview, .st-split-state { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 3px 6px; font-size: 11px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.st-split-preview { background: #eef4fa; color: var(--text); }
+.rd-app .ex-row-actions .st-split-preview .ph, .rd-app .st-split-preview .ph { font-size: 14px; }
+.st-split-state { background: #edf0f4; color: #526078; }
+.st-split-state[data-status="in-progress"] { background: #e1efff; color: #285f9d; }
+.rd-app .ex-table .ex-row-payer { color: var(--muted); font-size: 12px; }
+.ex-row-payer > span, .ex-mobile-payer { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-row-payer > span { display: block; }
+.ex-mobile-payer { max-width: min(116px, 28vw); color: var(--muted); font-size: 11px; }
 .ex-table .st-allocation-row { cursor: default; }
 .ex-table .st-allocation-row:hover, .ex-table .st-allocation-row:focus-within { background: transparent; }
 .ex-table .st-allocation-row > td { height: auto; padding: 0; border: 0; }
 .st-allocation-row form { margin: 2px 0 12px; padding: 16px; border: 1px solid #d7e3ef; border-radius: 10px; background: #f5faff; }
 .rd-app .st-allocation-row .ex-allocation { margin: 0; padding: 0; border: 0; max-width: 720px; }
+.ex-allocation-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 10px; }
+.rd-app .ex-allocation-heading h3 { margin: 0; }
+.st-status-control { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 2px; border: 1px solid #d3e1ee; border-radius: 9px; background: #eef4fa; }
+.rd-app .st-status-control button { min-height: 38px; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; box-shadow: none; color: var(--text); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.rd-app #rdSettlement .st-status-control button[aria-pressed="true"] { border-color: #99bde1; background: #e1efff; color: #285f9d; }
+.rd-app #rdSettlement .st-status-control button[aria-pressed="false"]:hover:not(:disabled) { background: #f8fbff; }
 .st-allocation-row .ex-split-modes { max-width: 380px; }
 .st-allocation-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding-top: 14px; margin-top: 4px; border-top: 1px solid #d7e3ef; }
 .rd-app .st-allocation-actions .ex-button { min-height: 42px; font-size: 13px; font-weight: 600; min-width: 88px; }
 .st-refund { display: inline-block; padding: 4px 8px; font-size: 11px; color: var(--muted); }
 @media (max-width: 760px) {
+  .st-filters { flex-direction: column; align-items: stretch; margin-bottom: 0; }
+  .st-filter-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .rd-app .st-filter-fields .custom-select-button { padding-inline: 8px; font-size: 13px; }
+  .st-filter-results { min-height: 44px; }
+  .rd-app .ex-table .ex-row-payer { display: none; }
+  .st-ledger .ex-row-copy .st-item-error { grid-column: 2 / -1; }
   .rd-app .ex-table.is-settlement .st-split-toggle { justify-content: center; padding: 0; }
-  .st-split-label { display: none; }
-  .st-ledger-mode-mobile { display: block !important; }
+  .st-split-desktop { display: none; }
+  .st-split-mobile { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-top: 3px; }
+  .st-split-preview > span[aria-hidden="true"] { white-space: normal; }
   body.rd-app .ex-table .st-allocation-row { display: block; padding: 0; border: 0; }
   .st-allocation-row form { padding: 12px; }
   .st-allocation-actions { gap: 8px; }

@@ -45,7 +45,91 @@ async function main() {
     assert.equal(await page.locator('[data-settlement-entry]').count(),3);
     assert.match(await page.locator('[data-settlement-entry="taxi"]').innerText(),/윤디/);
     await page.screenshot({path:path.join(output,'items-390.png'),fullPage:true,animations:'disabled'});
-    await open();assert.match(await page.locator('[data-settlement-entry="taxi"]').innerText(),/결제 윤디/);assert.equal(await panel.locator('#amountInput,#rdPayer,#descriptionInput').count(),0);
+    const row = id => page.locator(`[data-settlement-entry="${id}"]`);
+    const rowIds = () => page.locator('[data-settlement-entry]').evaluateAll(rows => rows.map(row => row.dataset.settlementEntry));
+    const ledgerWidths = [320,390,760,761,851,1440];
+    const dayBeforeDate = row => row.locator('.ex-date-group').evaluate(group => {
+      const badge = group.querySelector('.ex-day-badge');
+      const date = group.querySelector('time');
+      const badgeBox = badge.getBoundingClientRect(), dateBox = date.getBoundingClientRect();
+      return badge.textContent === 'Day 2' && badgeBox.width > 0 && badge.scrollWidth <= badge.clientWidth + 1 && badgeBox.right <= dateBox.left &&
+        badgeBox.top < dateBox.bottom && dateBox.top < badgeBox.bottom;
+    });
+    assert.deepEqual(await page.locator('#rdSettlement .ex-table th').allTextContents(),['날짜','내용','카테고리','결제 수단','결제자','금액','분담']);
+    const chooseFilter = async (field, label) => {
+      await page.locator(`#stFilter${field}Button`).click();
+      await page.locator(`#stFilter${field}Menu`).getByRole('option',{name:label,exact:true}).click();
+    };
+    await page.evaluate(()=>{findEntry('dinner').paymentDate='2026-10-31';window.TripLog.features.settlement.workspace.render();});
+    const count = page.locator('.st-filter-count');
+    assert.match(await row('dinner').innerText(),/균등/);
+    assert.match(await row('taxi').innerText(),/75% · 25%/);
+    assert.doesNotMatch(await row('taxi').innerText(),/직접 분담/);
+    for (const width of ledgerWidths) {
+      await page.setViewportSize({width,height:844});
+      const controls = await page.locator('.st-filter-fields .custom-select-button').evaluateAll(buttons => buttons.map(button => {
+        const value = button.querySelector('.custom-select-value');
+        return { top:button.getBoundingClientRect().top, fits:value.scrollWidth<=value.clientWidth+1 };
+      }));
+      assert(controls.length===3 && controls.every(control => control.top===controls[0].top && control.fits),`Three legible filters on one line at ${width}`);
+      assert(await page.locator('#settlementPage').evaluate(node=>node.scrollWidth<=node.clientWidth+1),`Filter and previews fit at ${width}`);
+      assert(await dayBeforeDate(row('taxi')),`Settlement Day badge is left of the payment date at ${width}`);
+      const desktopPayer = row('taxi').locator('.ex-row-payer');
+      const mobilePayer = row('taxi').locator('.ex-mobile-payer');
+      if (width > 760) {
+        assert.equal(await desktopPayer.innerText(),'윤디');
+        assert(await desktopPayer.evaluate(cell => {
+          const payer = cell.getBoundingClientRect();
+          const payment = cell.previousElementSibling.getBoundingClientRect();
+          const amount = cell.nextElementSibling.getBoundingClientRect();
+          return payer.width > 0 && getComputedStyle(cell).fontSize === '12px' && payment.right <= payer.left && payer.right <= amount.left;
+        }),`Compact payer column is between payment and amount at ${width}`);
+        assert.equal(await mobilePayer.isVisible(),false);
+      } else {
+        assert.equal(await desktopPayer.isVisible(),false);
+        assert.equal(await mobilePayer.getAttribute('title'),'결제자 윤디');
+        assert(await mobilePayer.evaluate(payer => {
+          const method = payer.previousElementSibling.getBoundingClientRect();
+          const name = payer.getBoundingClientRect();
+          return name.width > 0 && method.right <= name.left && method.top < name.bottom && name.top < method.bottom;
+        }),`Payer is next to the payment method at ${width}`);
+      }
+      if (width === 390 || width === 1440) {
+        if (width === 390) await page.locator('#stPanel').evaluate(panel=>panel.scrollIntoView({block:'center'}));
+        await page.mouse.move(0,0);
+        await page.screenshot({path:path.join(output,`payer-settlement-${width}.png`),animations:'disabled'});
+      }
+    }
+    await page.screenshot({path:path.join(output,'filters-desktop.png'),fullPage:true,animations:'disabled'});
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#stFilterDateButton').press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await rowIds(),['dinner'],'Date filter uses payment date instead of itinerary date');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'stFilterDateButton');
+    await chooseFilter('Date','11.01');
+    assert.equal(await count.innerText(),'2건');
+    await chooseFilter('Category','교통');
+    await chooseFilter('Payment','현금');
+    assert.deepEqual(await rowIds(),['taxi']);
+    await open();await fill(['25000','15000']);
+    await page.locator('#stAllocationForm').evaluate(form=>form.scrollIntoView({block:'center'}));
+    await page.mouse.move(0,0);
+    await page.screenshot({path:path.join(output,'filters-mobile-edit.png'),animations:'disabled'});
+    await chooseFilter('Payment','카드');
+    assert.equal(await count.innerText(),'0건');
+    assert.match(await page.locator('.st-filter-empty').innerText(),/조건에 맞는 지출이 없어요/);
+    assert.equal(await panel.isVisible(),false);
+    await page.screenshot({path:path.join(output,'filters-mobile-empty.png'),fullPage:true,animations:'disabled'});
+    await page.getByRole('button',{name:'필터 초기화',exact:true}).click();
+    assert.equal(await count.innerText(),'3건');
+    assert.equal(await panel.locator('[data-split-key]').first().inputValue(),'25,000','Changing filters preserves the open draft');
+    await close();
+    await page.evaluate(()=>{findEntry('dinner').paymentDate='2026-11-01';window.TripLog.features.settlement.workspace.render();});
+    await open();
+    assert.equal(await page.locator('.st-allocation-row > td').getAttribute('colspan'),'7');
+    assert.equal(await row('taxi').locator('.ex-mobile-payer').getAttribute('title'),'결제자 윤디');
+    assert.equal(await panel.locator('#amountInput,#rdPayer,#descriptionInput').count(),0);
     assert.equal(await panel.locator('[data-allocation-mode="amount"]').getAttribute('aria-pressed'),'true');
     await fill(['25000','15000']);await close();assert.equal(await snapshot(),original);
     assert.equal(await page.locator('#stTab-items').getAttribute('aria-selected'),'true');assert.match(page.url(),/page=settlement/);
@@ -104,6 +188,21 @@ async function main() {
     await page.locator('.st-back').click();assert.match(page.url(),/page=budget/);
     assert.equal(await page.locator('#rdBudgetSummary .cost-summary-amount').first().innerText(),'180,000원');
     assert.deepEqual(await columns('#rdExpenseList > tr[data-id]'),settlementColumns,'Both screens render the same common expense row data');
+    assert.equal(await page.locator('#budgetPage .ex-table th').count(),6);
+    const budgetTaxi = page.locator('#rdExpenseList tr[data-id="taxi"]');
+    assert.equal(await budgetTaxi.locator('.ex-row-payer,.ex-mobile-payer').count(),0);
+    for (const width of ledgerWidths) {
+      await page.setViewportSize({width,height:844});
+      assert(await dayBeforeDate(budgetTaxi),`Expense Day badge is left of the payment date at ${width}`);
+      assert(await page.locator('#budgetPage').evaluate(node=>node.scrollWidth<=node.clientWidth+1),`Expense table fits at ${width}`);
+      if (width === 390 || width === 1440) {
+        await page.waitForFunction(()=>!document.querySelector('.toss-toast.show'));
+        if (width === 390) await page.locator('#rdExpenseList').evaluate(list=>list.scrollIntoView({block:'center'}));
+        await page.mouse.move(0,0);
+        await page.screenshot({path:path.join(output,`payer-budget-${width}.png`),animations:'disabled'});
+      }
+    }
+    await page.setViewportSize({width:390,height:844});
     await page.evaluate(()=>startEdit(findEntry('taxi')));await editor.waitFor({state:'visible'});
     assert.deepEqual(await page.locator('#exAllocation [data-split-key]').evaluateAll(nodes=>nodes.map(node=>node.value)),['20,000','20,000'],'The expense editor reads the same saved allocation');
     await editor.locator('.rd-dialog-head [data-rd-action="close"]').click();
@@ -131,7 +230,48 @@ async function main() {
     await page.locator('#rdConfirmAccept').click();await page.locator('.st-notice').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>state.entries.length),4);assert.equal(await page.evaluate(()=>state.companions[0].individualSpent),0);
     assert.equal((await model()).totalTripSpent,190000);assert.equal((await model()).transactions[0].amount,50000);
+    await tab('항목별 분담');await open();await fill(['23000','17000']);
+    const statusButton = name => panel.getByRole('group',{name:'분담 진행 상태'}).getByRole('button',{name,exact:true});
+    const savedSplit = () => page.evaluate(()=>state.settlement.itemSplits['current:taxi']);
+    const beforeStatus = await savedSplit();
+    assert.equal(await statusButton('완료').getAttribute('aria-pressed'),'true');
+    await page.evaluate(()=>{window.__statusPersist=window.TripLog.ui.expenseAllocationEditor.persistStatus;window.TripLog.ui.expenseAllocationEditor.persistStatus=async()=>false;});
+    await statusButton('진행 중').click();
+    await page.locator('.toss-toast.show').filter({hasText:'진행 상태를 저장하지 못했어요.'}).waitFor();
+    assert.deepEqual(await savedSplit(),beforeStatus,'Failed status write keeps the previous status and split');
+    assert.equal(await statusButton('완료').getAttribute('aria-pressed'),'true');
+    await page.evaluate(()=>{window.TripLog.ui.expenseAllocationEditor.persistStatus=window.__statusPersist;});
+    await statusButton('진행 중').click();
+    await page.waitForFunction(()=>state.settlement.itemSplits['current:taxi'].status==='in-progress' && document.querySelector('#stAllocationForm').getAttribute('aria-busy')==='false');
+    assert.equal(await statusButton('진행 중').evaluate(button=>getComputedStyle(button).backgroundColor),'rgb(225, 239, 255)');
+    assert.deepEqual(await savedSplit(),{...beforeStatus,status:'in-progress'},'Changing status saves only the status');
+    assert.equal((await model()).transactions[0].amount,50000,'Status and draft do not affect the settlement calculation');
+    assert.equal(await panel.locator('[data-split-key]').first().inputValue(),'23,000');
+    await page.setViewportSize({width:320,height:844});
+    assert(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'Status toggle fits at 320px');
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(()=>!document.querySelector('.toss-toast.show'));
+    await page.locator('#stAllocationForm').evaluate(form=>form.scrollIntoView({block:'center'}));
+    await page.mouse.move(0,0);
+    await page.screenshot({path:path.join(output,'status-mobile-edit.png'),animations:'disabled'});
+    await commit();
+    assert.equal((await savedSplit()).status,'in-progress','Saving allocation keeps the selected status');
+    assert.match(await row('taxi').innerText(),/57\.5% · 42\.5%/);
+    assert.match(await row('taxi').innerText(),/진행 중/);
+    await page.waitForFunction(()=>!document.querySelector('.toss-toast.show'));
+    await page.locator('.st-filter-fields').scrollIntoViewIfNeeded();
+    await page.mouse.move(0,0);
+    await page.screenshot({path:path.join(output,'status-mobile-list.png'),animations:'disabled'});
+    const transactions = (await model()).transactions;
+    await tab('정산 요약');
     await page.reload();await waitForApp(page);assert.equal(await page.evaluate(()=>state.entries.length),4);
+    await tab('항목별 분담');
+    assert.match(await row('taxi').innerText(),/진행 중/);
+    await open();await statusButton('완료').click();
+    await page.waitForFunction(()=>state.settlement.itemSplits['current:taxi'].status==='complete' && document.querySelector('#stAllocationForm').getAttribute('aria-busy')==='false');
+    assert.deepEqual((await model()).transactions,transactions);
+    await close();assert.match(await row('taxi').innerText(),/완료/);
+    await tab('정산 요약');
     assert.equal(await page.evaluate(()=>window.TripLog.features.settlement.workspace.migrateLegacy()),false);
     await page.evaluate(async()=>{state.settlement.itemSplits['current:taxi'].shares.removed=100;await saveAndRender();});
     assert.equal((await model()).transactions.length,0);assert.match(await page.locator('.rd-transfers').innerText(),/분담/);
@@ -139,16 +279,24 @@ async function main() {
     await page.evaluate(()=>{state.entries=[{id:'refund-only',date:state.startDate,amount:-101,category:'교통',description:'환불',payerKey:'leader'}];state.settlement.itemSplits={};window.TripLog.features.settlement.workspace.render();});
     assert.equal(await page.locator('.st-refund').innerText(),'환불');assert.equal(await page.locator('[data-settle-action="edit"]').count(),0);
     assert.equal((await model()).totalTripSpent,-101);assert.equal((await model()).memberSummaries.reduce((n,m)=>n+m.balance,0),0);
-    await page.evaluate(()=>{state.entries=[{id:'large',date:state.startDate,amount:12345678,category:'기타',description:'긴 이름의 여행 지출 내역',payerKey:'leader'}];state.companions[0].name='이름이 길어도 읽을 수 있는 동행';window.TripLog.features.settlement.workspace.setTab('summary',false);});
+    await page.evaluate(()=>{state.entries=[{id:'large',date:state.startDate,amount:12345678,category:'기타',description:'긴 이름의 여행 지출 내역',payerKey:'companion:yundi'}];state.companions[0].name='이름이 길어도 읽을 수 있는 동행';window.TripLog.features.settlement.workspace.setTab('summary',false);});
     for(const width of [320,390,850,1440]) {
       await page.setViewportSize({width,height:1000});
       assert(await page.locator('#settlementPage').evaluate(node=>node.scrollWidth<=node.clientWidth+1),'Long names and large amounts fit');
     }
+    await tab('항목별 분담');
+    for(const width of [320,390,761,1440]) {
+      await page.setViewportSize({width,height:844});
+      const payer = width > 760 ? row('large').locator('.ex-row-payer > span') : row('large').locator('.ex-mobile-payer');
+      assert.match(await payer.getAttribute('title'),/이름이 길어도 읽을 수 있는 동행/);
+      assert(await page.locator('#settlementPage').evaluate(node=>node.scrollWidth<=node.clientWidth+1),`Long payer name fits at ${width}`);
+    }
+    await tab('정산 요약');
     await page.evaluate(()=>{state.entries=[];window.TripLog.features.settlement.workspace.render();});
     assert.match(await page.locator('.rd-transfers').innerText(),/기록한 지출이 없어요/);
     assert.deepEqual(errors,[]);
-    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,widths:[320,390,760,851,1440],flows:['shared expense table parity','inline amount/percent/cancel/failure','allocation-only persistence','pending duplicate prevention','background draft/focus','stale amount/member/permission guards','expense editor parity','migration cancel/stale/failure/throw/retry/reload','invalid shares'],errors},null,2));
-    console.log('PASS: shared expense ledger, inline allocation-only amount/percent editing, draft/focus, rollback, pending/stale/permission guards, expense editor parity, legacy migration and responsive layouts.');
+    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,widths:ledgerWidths,flows:['shared expense table parity, payer column, and day/date order','payment date/category/payment filtering, keyboard, reset and empty results','inline amount/percent/cancel/failure','allocation-only persistence','status toggle, ratio previews, reload and calculation isolation','pending duplicate prevention','background draft/focus','stale amount/member/permission guards','expense editor parity','migration cancel/stale/failure/throw/retry/reload','invalid shares'],errors},null,2));
+    console.log('PASS: settlement payer placement, shared date badges, filters, status persistence, allocation isolation, legacy migration and responsive layouts.');
   } catch(error) { if(page)await page.screenshot({path:path.join(output,'failure.png'),fullPage:true}).catch(()=>{});throw error; }
   finally {await browser.close();await stopServer(server);}
 }

@@ -23,7 +23,8 @@ function getEqualMemberShares(amount, members) {
 // Reading a settlement must never create or overwrite expense allocations.
 function getEntrySplitSettings(entryKey, settings = state.settlement || {}) {
   const saved = settings.itemSplits?.[entryKey];
-  return { mode: saved?.mode === 'custom' ? 'custom' : 'equal', shares: { ...(saved?.shares || {}) } };
+  return { mode: saved?.mode === 'custom' ? 'custom' : 'equal', shares: { ...(saved?.shares || {}) },
+    ...(saved?.status ? { status: saved.status } : {}) };
 }
 
 function seedEntryCustomShares(entry, members, split, { force = false } = {}) {

@@ -1,0 +1,30 @@
+[
+  {
+    "mode": "T2I",
+    "tool": "built-in ImageGen",
+    "startedAtUtc": "2026-12-06T02:36:07.281Z",
+    "inputImages": [],
+    "selection": "superseded",
+    "originalPath": "C:/Users/tbdk5/.codex/generated_images/01a2492e-bd96-7112-af73-7db73fc3c8d1/exec-c29e6b64-201b-4808-8c90-34c1aa913c0e.png",
+    "savedPath": "artifacts/design/20261206-settlement-progress/progress-toggle-initial.png",
+    "promptFile": "artifacts/design/20261206-settlement-progress/progress-toggle-initial.txt",
+    "overwrite": false,
+    "originalSha256": "722D7BDC4A4903B06AFFB9746BCB7B5D63BFA6B3B22B2DB4B80504F063AA2044",
+    "savedSha256": "722D7BDC4A4903B06AFFB9746BCB7B5D63BFA6B3B22B2DB4B80504F063AA2044",
+    "exactSourceMatch": true
+  },
+  {
+    "mode": "T2I",
+    "tool": "built-in ImageGen",
+    "startedAtUtc": "2026-12-06T02:38:33.878Z",
+    "inputImages": [],
+    "selection": "approved",
+    "originalPath": "C:/Users/tbdk5/.codex/generated_images/01a2492e-bd96-7112-af73-7db73fc3c8d1/exec-baf12336-5c26-47ba-ab8f-bebef999cb0c.png",
+    "savedPath": "artifacts/design/20261206-settlement-progress/progress-toggle-preview.png",
+    "promptFile": "artifacts/design/20261206-settlement-progress/progress-toggle-preview.txt",
+    "overwrite": false,
+    "originalSha256": "9FD4FFDBA2FFEEB820536A9DFA8B49BC2008678900209EA08C393B1FB2C9A6A7",
+    "savedSha256": "9FD4FFDBA2FFEEB820536A9DFA8B49BC2008678900209EA08C393B1FB2C9A6A7",
+    "exactSourceMatch": true
+  }
+]

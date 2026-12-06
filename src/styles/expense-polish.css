@@ -9,7 +9,7 @@ body.rd-app .ex-row-edit .tl-sort-handle:hover { background: transparent; }
 .ex-table [data-dnd-dragging] { background: white; box-shadow: 0 2px 6px #1720330a, 0 10px 28px #17203324; }
 @media (min-width: 761px) {
   .ex-table [data-dnd-dragging] { display: table; table-layout: fixed; border-radius: 10px; }
-  .ex-table [data-dnd-dragging] td:first-child { width: 105px; }
+  .ex-table [data-dnd-dragging] td:first-child { width: var(--ex-date-column); }
   .ex-table [data-dnd-dragging] td:nth-child(3) { width: 105px; }
   .ex-table [data-dnd-dragging] td:nth-child(4) { width: 110px; }
   .ex-table [data-dnd-dragging] td:nth-child(5) { width: 142px; }
@@ -29,7 +29,6 @@ body.rd-app .ex-ledger .ex-entry-title, body.rd-app .ex-row-amount strong { font
 body.rd-app .ex-table td { font-size: 13px; }
 body.rd-app .ex-row-copy .ex-note { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; line-height: 1.4; min-width: 0; }
 .ex-note > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-note .ex-desktop-period { flex-shrink: 0; padding: 2px 5px; border-radius: 5px; background: #f1f3f6; font-size: 10px; color: #596478; }
 body.rd-app .ex-note .ph { flex-shrink: 0; font-size: 14px; }
 body.rd-app .ex-row-payment .ph { font-size: 18px; margin-right: 5px; }
 body.rd-app .ex-row-amount small { font-size: 11px; font-weight: 450; }
@@ -125,7 +124,8 @@ body.rd-app #rdExpenseEditor.ex-editor #lodgingPreview.is-error { grid-column: 1
   .ex-meta-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; background: #f1f3f6; border-radius: 5px; color: #596478; font-size: 10px; }
   body.rd-app .ex-meta-chip .ph { font-size: 12px; }
   body.rd-app .ex-row-copy .ex-note { grid-column: 2 / -1; grid-row: 3; margin: 0; font-size: 11px; }
-  body.rd-app .ex-row-copy .ex-note.is-empty, .ex-note .ex-desktop-period { display: none; }
+  .ex-date-group { gap: 5px; }
+  .ex-day-badge { font-size: 10px; }
   body.rd-app .ex-table :is(.ex-row-edit, .ex-row-payment) { display: none; }
   body.rd-app #budgetPage .ex-table tr {
     grid-template-rows: auto auto;
