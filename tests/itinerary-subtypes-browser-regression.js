@@ -43,7 +43,7 @@ async function main() {
     await page.locator('#itineraryAddButton').click();
     await page.locator('#itineraryPlaceInput').fill('아틀리에');
     await chooseTheme('food');
-    assert.equal(await page.locator('#itinerarySubtypeSelect option').count(), 5);
+    assert.equal(await page.locator('#itinerarySubtypeSelect option').count(), 13);
     await chooseSubtype('cafe');
     assert.match(await page.locator('#itinerarySubtypeSelectButton').innerText(), /카페/);
     for (const width of [320, 390, 768, 1440]) {
@@ -112,7 +112,7 @@ async function main() {
     assert.equal(await row(item.id).locator('.timeline-theme').innerText(), '맛집');
     await edit(item.id); await chooseSubtype('cafe'); await chooseTheme('sightseeing');
     assert.equal(await page.locator('#itinerarySubtypeSelect').inputValue(), '');
-    assert.equal(await page.locator('#itinerarySubtypeSelect option').count(), 31);
+    assert.equal(await page.locator('#itinerarySubtypeSelect option').count(), 40);
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       await page.locator('#itinerarySubtypeSelectButton').click();
@@ -152,7 +152,7 @@ async function main() {
     await page.locator('#itineraryEditorClose').click();
     await page.setViewportSize({ width: 390, height: 844 }); await capture('timeline-mobile');
     assert.deepEqual(errors, []);
-    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ ok: true, origin, browser: 'Playwright / Edge', fallback: 'Browser plugin not available', viewports: [320, 390, 768, 1440], errors, checked: ['50 shared types', 'dependent options', 'save/reload/edit/copy', 'manual PDF artwork and icons', 'automatic fallback', 'theme reset', 'legacy items', 'draft recovery', 'scroll and keyboard focus'] }, null, 2));
+    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ ok: true, origin, browser: 'Playwright / Edge', fallback: 'Browser plugin not available', viewports: [320, 390, 768, 1440], errors, checked: ['74 shared types', 'dependent options', 'save/reload/edit/copy', 'manual PDF artwork and icons', 'automatic fallback', 'theme reset', 'legacy items', 'draft recovery', 'scroll and keyboard focus'] }, null, 2));
     console.log(`PASS itinerary subtypes: matched field/menu width, wrapped long labels, dependent selection, manual labels/icons/PDF, save/reload/copy, automatic fallback, theme reset, legacy preservation, drafts and 320/390/768/1440 layout. ${output}`);
   } catch (error) {
     if (page) await page.screenshot({ path: path.join(output, 'failure.png'), fullPage: true }).catch(() => {});

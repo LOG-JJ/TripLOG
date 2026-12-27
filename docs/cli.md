@@ -146,7 +146,7 @@ triplog trip restore --trip TRIP_ID
 
 일정의 `--cost`, `--duration`은 원화 비용과 분 단위 이동 시간입니다. `--sync-expense true`로 연결한 교통 지출은 일정 변경·삭제와 함께 한 서버 요청에 포함됩니다. 연결 지출의 금액·날짜는 `itinerary update`로 수정합니다. 독립 지출을 삭제하면 해당 일정의 지출 연결을 해제합니다.
 
-일정 테마는 `sightseeing`, `food`, `lodging`, `shopping`, `transport`, `etc`이며, 선택 사항인 `themeSubtype`으로 PDF와 같은 50개 유형을 지정할 수 있습니다. 예를 들어 `--theme food --theme-subtype cafe`는 카페입니다. 사용 가능한 ID와 소속 테마는 `schema itinerary --json`의 `themeSubtypes`를 확인합니다. 테마만 변경하면 이전 세부 분류를 초기화하고, 테마에 맞지 않는 조합은 거부합니다. JSON 입력에서 `"themeSubtype":""`로 지정하면 자동 판별로 돌립니다. 앱의 일정표 라벨·아이콘과 PDF 그림은 직접 선택한 유형을 우선 사용합니다.
+일정 테마는 `sightseeing`, `food`, `lodging`, `shopping`, `transport`, `etc`이며, 선택 사항인 `themeSubtype`으로 PDF와 같은 74개 유형을 지정할 수 있습니다. 예를 들어 `--theme food --theme-subtype cafe`는 카페입니다. 사용 가능한 ID와 소속 테마는 `schema itinerary --json`의 `themeSubtypes`를 확인합니다. 테마만 변경하면 이전 세부 분류를 초기화하고, 테마에 맞지 않는 조합은 거부합니다. JSON 입력에서 `"themeSubtype":""`로 지정하면 자동 판별로 돌립니다. 앱의 일정표 라벨·아이콘과 PDF 그림은 직접 선택한 유형을 우선 사용합니다.
 
 결제자는 `leader` 또는 `companion:동행인ID`입니다. 지출이나 직접 입력 분담금이 남은 동행인을 지우려면 먼저 결제자·분담금을 옮깁니다. 사전구매 일자는 `__pretrip__`입니다.
 

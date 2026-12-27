@@ -169,8 +169,8 @@ async function main() {
       try { await image.decode(); return { id: art.id, width: image.naturalWidth, height: image.naturalHeight }; }
       catch { return { id: art.id, failed: true }; }
     })));
-    assert.equal(assetResults.length, 50);
-    assert(assetResults.every(row => !row.failed && row.width > 0 && row.height > 0), 'All 50 local type illustrations decode successfully');
+    assert.equal(assetResults.length, 74);
+    assert(assetResults.every(row => !row.failed && row.width > 0 && row.height > 0), 'All 74 local type illustrations decode successfully');
     await page.screenshot({ path: path.join(output, 'itinerary-desktop.png') });
     await page.locator('#exPreview .ex-paper:not([hidden])').screenshot({ path: path.join(output, 'itinerary-paper-preview.png') });
     await page.pdf({ path: path.join(output, 'sample-itinerary.pdf'), preferCSSPageSize: true, printBackground: true });
