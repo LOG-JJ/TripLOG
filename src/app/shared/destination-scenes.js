@@ -363,7 +363,7 @@
   // WORLD_COUNTRY_PICKER_LABELS_END
   const countries = new Map(Object.entries(countryPickerNames).flatMap(([code, names]) => [code, ...names, ...(countryNames[code] || [])].map(name => [normalize(name), code])));
   const aliases = new Map();
-  data.catalog.forEach(item => item.aliases.forEach(alias => {
+  data.catalog.forEach(item => [...item.aliases, ...(data.travellerNames[item.id]?.split('|') || [])].forEach(alias => {
     const key = normalize(alias), entries = aliases.get(key) || [];
     if (!entries.includes(item)) entries.push(item);
     aliases.set(key, entries);

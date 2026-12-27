@@ -7,10 +7,15 @@ const D = require('../src/app/data/destination-scenes');
 const R = require('../src/app/shared/destination-scenes');
 const domesticFixture = require('./fixtures/destination-scenes-domestic');
 const worldFixture = require('./fixtures/destination-scenes-world');
+const popularFixture = require('./fixtures/destination-scenes-popular');
 const stage = worldFixture.stages[worldFixture.currentStage];
 assert(stage, 'Expansion stage has an independently reviewed fixture');
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
-assert.equal(D.catalog.length, stage.catalogCount);
+const popularIds = popularFixture.destinations.map(row => row[0]);
+const catalogCount = stage.catalogCount + popularIds.length;
+const popularDomesticIds = popularIds.filter(id => id.startsWith('kr-'));
+assert.equal(popularIds.length, 85);
+assert.equal(D.catalog.length, catalogCount);
 assert.equal(Object.keys(worldFixture.baselineCatalogSha256).length, 395);
 for (const [id, expectedHash] of Object.entries(worldFixture.baselineCatalogSha256)) {
   const entry = D.catalog.find(item => item.id === id);
@@ -18,8 +23,20 @@ for (const [id, expectedHash] of Object.entries(worldFixture.baselineCatalogSha2
   assert.equal(digest(entry), expectedHash, id + ': original object, aliases and image paths are unchanged');
 }
 assert.equal(digest(D.themes), worldFixture.baselineThemeSha256, 'Existing theme objects and paths are unchanged');
-assert.deepEqual(D.catalog.map(item => item.id).sort(), [...Object.keys(worldFixture.baselineCatalogSha256), ...stage.addedIds].sort(), 'Only the approved stage destinations were added');
-const domestic = D.catalog.filter(item => item.countryCodes[0] === 'KR');
+assert.deepEqual(D.catalog.map(item => item.id).sort(), [...Object.keys(worldFixture.baselineCatalogSha256), ...stage.addedIds, ...popularIds].sort(), 'Only the approved stage destinations were added');
+for (const [id, countryCode, input] of popularFixture.destinations) {
+  const entry = D.catalog.find(item => item.id === id), resolved = R.resolve({ countryCode, city: input });
+  assert.equal(resolved.destinationId, id, `${countryCode}/${input}: own destination`);
+  assert.equal(resolved.artworkId, id, `${countryCode}/${input}: dedicated artwork`);
+  assert.equal(entry.src, `src/assets/trip-scenes/cities/v7/${id}.webp`, id + ': immutable new artwork');
+  assert.equal(entry.mobileSrc, `src/assets/trip-scenes/cities/v7/${id}-mobile.webp`);
+}
+assert.equal(popularFixture.travellerNames.length, 47);
+assert.equal(Object.values(D.travellerNames).flatMap(names => names.split('|')).length, 47, 'Every extra name is reviewed');
+for (const [countryCode, city, id] of [...popularFixture.aliases, ...popularFixture.travellerNames]) {
+  assert.equal(R.resolve({ countryCode, city }).destinationId, id, `${countryCode}/${city}: exact alias`);
+}
+const domestic = D.catalog.filter(item => item.countryCodes[0] === 'KR' && !popularIds.includes(item.id));
 assert.equal(domestic.length, 95);
 assert(domestic.every(item => item.dedicated), 'Every domestic destination has separate desktop/mobile artwork');
 assert.equal(domesticFixture.officialCities.length, 85);
@@ -39,11 +56,11 @@ for (const entry of domestic) {
 }
 assert.equal(domestic.filter(item => item.src.includes('/v5/')).length, 80);
 const overseas = D.catalog.filter(item => item.countryCodes[0] !== 'KR');
-assert.equal(overseas.length, stage.overseasCount);
+assert.equal(overseas.length, stage.overseasCount + popularIds.length - popularDomesticIds.length);
 assert(overseas.every(item => item.dedicated), 'Every overseas destination has its own landscape and mobile artwork');
-assert.equal(D.catalog.filter(item => item.dedicated).length, stage.catalogCount);
+assert.equal(D.catalog.filter(item => item.dedicated).length, catalogCount);
 assert.equal(Object.keys(D.themes).length, 10);
-assert.equal(new Set(D.catalog.map(item => item.id)).size, stage.catalogCount);
+assert.equal(new Set(D.catalog.map(item => item.id)).size, catalogCount);
 for (const id of stage.addedIds) {
   const entry = D.catalog.find(item => item.id === id);
   assert.equal(entry.src, `src/assets/trip-scenes/cities/v6/${id}.webp`, id + ': immutable new world artwork');
@@ -134,7 +151,8 @@ for (const [country, city, expected] of [
   assert.equal(resolved.artworkId, expected, city + ': own landmark artwork');
   assert(resolved.src.includes('/cities/v3/'), city + ': immutable new artwork');
 }
-for (const city of ['Washington', '워싱턴', 'Washington State']) {
+assert.equal(R.resolve({ countryCode: 'CN', city: '광주' }).destinationId, 'cn-guangzhou', 'The Korean reading of Guangzhou never opens Gwangju');
+for (const city of ['Washington', 'Washington State', '워싱턴주']) {
   assert.equal(R.resolve({ countryCode: 'US', city }).artworkId, 'theme-travel', city + ': no guess between city and state');
 }
 for (const city of ['Sapporo', 'Osaka']) {
@@ -222,7 +240,7 @@ const before = JSON.stringify(saved);
 assert.deepEqual(R.resolve(saved), R.resolve(saved), 'A destination keeps the same artwork across renders');
 assert.equal(JSON.stringify(saved), before, 'Artwork selection never edits trip data');
 const artwork = new Set([...D.catalog.flatMap(item => [item.src, item.mobileSrc]), ...Object.values(D.themes).flatMap(item => [item.src, item.mobileSrc])]);
-assert.equal(artwork.size, (stage.catalogCount + 10) * 2, 'Each destination and each theme has its own desktop/mobile pair');
+assert.equal(artwork.size, (catalogCount + 10) * 2, 'Each destination and each theme has its own desktop/mobile pair');
 if (!process.argv.includes('--skip-assets')) {
   for (const file of artwork) {
     const fullPath = path.resolve(__dirname, '..', file);
@@ -232,4 +250,4 @@ if (!process.argv.includes('--skip-assets')) {
     assert.equal(image.subarray(8, 12).toString(), 'WEBP');
   }
 }
-console.log(`PASS destination scenes: ${stage.catalogCount} dedicated destinations (95 domestic, ${stage.overseasCount} overseas); original 395 objects preserved; world stage ${worldFixture.currentStage}, ${stage.missingRequiredCodes.length} documented country gaps; 250 picker labels, exact administrative/canonical aliases and non-mutating ambiguous/unknown/multiple/region fallbacks` + (process.argv.includes('--skip-assets') ? ' (asset generation in progress; file presence not checked)' : `, all ${artwork.size} deployed images present`));
+console.log(`PASS destination scenes: ${catalogCount} dedicated destinations (${95 + popularDomesticIds.length} domestic, ${overseas.length} overseas); original 395 objects preserved; world stage ${worldFixture.currentStage}, ${stage.missingRequiredCodes.length} documented country gaps; 250 picker labels, exact administrative/canonical aliases and non-mutating ambiguous/unknown/multiple/region fallbacks` + (process.argv.includes('--skip-assets') ? ' (asset generation in progress; file presence not checked)' : `, all ${artwork.size} deployed images present`));
