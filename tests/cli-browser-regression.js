@@ -40,6 +40,7 @@ async function main() {
       window.__cliActor = actor;
     }, { origin: app.origin, seed, actor: fixture.actors[0] });
     await context.route('**/*', route => {
+      if (new URL(route.request().url()).pathname === '/api/places') return route.fulfill({ contentType: 'application/json', body: '{"elements":[]}' });
       const url = new URL(route.request().url());
       if (url.pathname.endsWith('/vendor/supabase-js-2.107.0.min.js')) return route.fulfill({ contentType: 'application/javascript', body: `window.supabase={createClient(){const listeners=new Set();window.__cliBroadcast=()=>listeners.forEach(fn=>fn());return {auth:{onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}}},async getSession(){return {data:{session:{user:{id:window.__cliActor,email:'fixture@example.test',user_metadata:{display_name:'CLI 검증'}}}},error:null}}},functions:{async invoke(name,{body}){const result=await window.__cliFixtureGateway(body);return result.error?{error:{context:{json:async()=>({code:result.error})}}}:{data:result,error:null}}},channel(){let cb;return {on(type,filter,fn){if(type==='broadcast'){cb=fn;listeners.add(fn)}return this},subscribe(fn){queueMicrotask(()=>fn('SUBSCRIBED'));return this},track(){},presenceState(){return {}},_remove(){listeners.delete(cb)}}},removeChannel(channel){channel._remove()}}}};` });
       return url.origin === app.origin ? route.continue() : route.abort();
@@ -74,7 +75,7 @@ async function main() {
     assert((await reportPage.locator('body').innerText()).includes('24500') || (await reportPage.locator('body').innerText()).includes('24,500'));
     assert.equal(await reportPage.locator('tbody tr').count(), 2);
     await reportPage.screenshot({ path: path.join(output, 'cli-report.png'), fullPage: true });
-    const expectedExternalBlocks = consoleErrors.filter(error => error.text === 'Failed to load resource: net::ERR_FAILED' && /^(https:\/\/fonts\.googleapis\.com\/|https:\/\/api\.open-meteo\.com\/|https:\/\/cdn\.jsdelivr\.net\/gh\/orioncactus\/pretendard@|https:\/\/(tile|nominatim)\.openstreetmap\.org\/)/.test(error.url));
+    const expectedExternalBlocks = consoleErrors.filter(error => error.text === 'Failed to load resource: net::ERR_FAILED' && /^(https:\/\/fonts\.googleapis\.com\/|https:\/\/api\.open-meteo\.com\/|https:\/\/cdn\.jsdelivr\.net\/gh\/orioncactus\/pretendard@|https:\/\/ko\.wikipedia\.org\/|https:\/\/(tile|nominatim)\.openstreetmap\.org\/)/.test(error.url));
     const applicationErrors = consoleErrors.filter(error => !expectedExternalBlocks.includes(error));
     assert.deepEqual(errors, []); assert.deepEqual(applicationErrors, []);
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, browser: 'Playwright', reason: 'Browser plugin not available', viewports: ['1440x1000', '390x844'], identity: await page.title(), pageErrors: errors, applicationErrors, expectedExternalBlocks, checks: ['CLI to web', 'web to CLI', 'linked expense parity', 'no horizontal overflow', 'PDF and HTML export'], productionDataUsed: false }, null, 2));

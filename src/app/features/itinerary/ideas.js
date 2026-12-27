@@ -52,13 +52,20 @@
     const none = !take.busy && !take.rows.length && (take.text.trim() || pages) ? `<div class="row g12">${S.picture('travel', 84)}<div class="grow"><div class="f16 w8">찾은 곳 없음</div><div class="f14 c-sub">${pages ? '웹 글은 내용을 복사해 글 탭에' : '장소 이름을 한 줄에 하나씩'}</div>${pages ? `<div class="mt8">${B('글 붙여넣기', { k: 'w', h: 44, fs: 14, icon: 'edit', ifill: 'mint', at: act('tab', { value: 'text' }) })}</div>` : ''}</div></div>` : '';
     return side ? `${note ? `<div class="mt28">${note}</div>` : ''}<div class="mt24">${lists}${none}</div>` : `${note ? `<section class="mt18" style="background:#CDEBFB;border-top:${bd};border-bottom:${bd};padding:28px 16px 24px">${note}</section>` : ''}<section class="px16 pt20">${lists}${none}</section>`;
   }
+  const Finder = () => window.TripLog.services.maps.placeFinder;
   // Names first, then where they are, one lookup at a time.
   async function read() {
     const run = ++job, trip = state.id, text = take.tab === 'link' ? take.link : take.text, before = new Map(take.rows.map(row => [T.same(row.name || row.url), row]));
-    take.pages = T.links(text).filter(row => row.kind === 'page' || !row.name && !Number.isFinite(row.lat)).length;
-    take.rows = (take.tab === 'link' ? T.links(text).filter(row => row.kind === 'map' && (row.name || Number.isFinite(row.lat))) : T.find(text)).map(({ kind, ...row }) => before.get(T.same(row.name || row.url)) || { ...row, on: true });
+    take.pages = T.links(text).filter(row => row.kind === 'page' || !row.name && !Number.isFinite(row.lat) && !Finder().isShort(row.url)).length;
+    take.rows = (take.tab === 'link' ? T.links(text).filter(row => row.kind === 'map' && (row.name || Number.isFinite(row.lat) || Finder().isShort(row.url))) : T.find(text)).map(({ kind, ...row }) => before.get(T.same(row.name || row.url)) || { ...row, on: true });
     draw();
     const known = have();
+    for (const row of [...take.rows]) {
+      if (row.name || Number.isFinite(row.lat) || !Finder().isShort(row.url)) continue;
+      const at = await Finder().openLink(row.url); if (run !== job || state.id !== trip) return;
+      if (at && (at.name || Number.isFinite(at.lat))) Object.assign(row, { name: at.name, ...(Number.isFinite(at.lat) ? { lat: at.lat, lon: at.lon } : {}) }); else { take.rows.splice(take.rows.indexOf(row), 1); take.pages++; }
+      draw();
+    }
     for (const row of take.rows) {
       if (row.asked || Number.isFinite(row.lat) || !row.name || known.has(T.same(row.name))) continue;
       row.busy = true; if (run === job) draw();

@@ -204,16 +204,21 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
   function handItem() {
     const name = hand.name.trim(), where = hand.where.trim(), at = where && Places().createCoordinateTextPlaceCandidate(where);
     if (at) return { ...at, place: name || at.place, location: at.location };
+    const opened = hand.opened?.where === where ? hand.opened.at : null;
+    if (opened && Number.isFinite(opened.lat)) return { ...Places().createCoordinateTextPlaceCandidate(`${opened.lat},${opened.lon}`), place: name || opened.name || '지도 좌표', location: opened.address || opened.name || `위도 ${opened.lat}, 경도 ${opened.lon}` };
+    if (opened?.name) return { place: name || opened.name, location: opened.address || opened.name, mapQuery: where, source: 'manual-address' };
     const named = /^https?:/i.test(where) ? Places().extractGoogleMapsPlaceName(where) : '';
     if (/^https?:/i.test(where)) return named ? { place: name || named, location: named, mapQuery: where, source: 'manual-address' } : { place: name, location: name, mapQuery: where, source: 'manual-address', dull: true };
     return name || where ? { id: `manual-address:${where}`, place: name || where, location: where || name, source: 'manual-address' } : null;
   }
   function openManual() {
     const row = draft(); hand = { name: find.query && !/^https?:/i.test(find.query) ? find.query.trim() : row.place, where: row.place && !/^위도/.test(row.location) && row.location !== row.place ? row.location : '', timer: 0 };
-    const refresh = () => { clearTimeout(hand.timer); hand.timer = setTimeout(() => { if (!manual?.isOpen()) return; lookAt(handItem()); manual.draw(); }, 600); };
+    const refresh = () => { clearTimeout(hand.timer); hand.timer = setTimeout(() => { if (!manual?.isOpen()) return; lookAt(handItem()); manual.draw(); unfold(); }, 600); };
+    // A short link is opened by the server; the form shows where it leads.
+    const unfold = async () => { const mine = hand, where = mine.where.trim(), finder = window.TripLog.services.maps.placeFinder; if (!finder.isShort(where) || mine.opened?.where === where) return; mine.opened = { where, at: null, busy: true }; manual.draw(); const at = await finder.openLink(where); if (hand !== mine || mine.opened.where !== where) return; mine.opened = { where, at }; if (manual?.isOpen()) { lookAt(handItem()); manual.draw(); } };
     manual ||= S.screen({ id: 'itineraryManual', kind: 'page', side: true, width: () => deskQuery.matches ? 390 : 560, plain: true, back: true, title: '직접 입력', after: at => { placeFinder(manual, at); candidateMap(manual.find('[data-look-map]')); }, onClose: () => { clearTimeout(hand?.timer); if (find && finder?.isOpen()) { lookAt(find.rows[find.on]); finder.draw(); } },
       draw: ({ w, page }) => {
-        const item = handItem(), h = page ? Math.max(260, Math.min(460, innerHeight - 380)) : 300, ok = item && !item.dull && hand.where, dull = item?.dull ? '<p class="m0 mt6 f13 w6 c-sub" role="status">짧은 링크는 위치 확인 불가. 주소 입력 권장</p>' : '';
+        const item = handItem(), h = page ? Math.max(260, Math.min(460, innerHeight - 380)) : 300, ok = item && !item.dull && hand.where, dull = item?.dull ? `<p class="m0 mt6 f13 w6 c-sub" role="status">${hand.opened?.busy ? '링크 여는 중' : '링크 위치 확인 실패. 주소 입력 권장'}</p>` : '';
         const fields = `${S.field('이름', 'edit', 'yellow', { value: hand.name, id: 'itineraryManualName', at: 'data-in="name"', max: 80 })}<div class="mt16">${S.field(`주소 또는 ${mapName()} 링크`, 'link', 'sky', { value: hand.where, id: 'itineraryLocationInput', at: 'data-in="where"', max: 1000, r: ok ? ic('check', 20, null, C.green) : '' })}</div>${dull}`;
         const foot = `<div class="row g10"><div class="no" style="width:112px">${B('취소', { k: 'w', cls: 'w100', at: act('close') })}</div><div class="grow">${B(draft()?.id ? '이 장소로 변경' : '이 장소 선택', { cls: 'w100', at: act('use'), off: !hand.name.trim() && !hand.where.trim() })}</div></div>`;
         return page ? `<section class="px16 pt4">${fields}</section><div class="mt18">${mapBox(w, h, `border-top:${bd};border-bottom:${bd}`)}</div><section class="px16 pt18">${foot}</section>` : `${fields}<div class="mt16">${mapBox(w, h, `border:${bd};border-radius:16px`)}</div><div class="mt16">${foot}</div>`;

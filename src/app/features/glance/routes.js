@@ -8,12 +8,14 @@
   const hm = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
 
   /* ---- Coordinates: saved with the stop, or looked up once on this device ---- */
-  const FOUND = 'triplog.routePlaces.v1';
-  let found = null, looking = '';
+  const FOUND = 'triplog.routePlaces.v2', DAY = 86400000;
+  let found = null, looking = '', job = null, pause = 0, soon = 0, retries = 0;
+  // A place maps to [lat, lon, only near it], or to the time nothing was found.
   function lookups() { if (!found) { try { found = new Map(JSON.parse(localStorage.getItem(FOUND) || '[]')); } catch (_) { found = new Map(); } } return found; }
+  const keep = () => { try { localStorage.setItem(FOUND, JSON.stringify([...lookups()].slice(-600))); } catch (_) { /* Kept for this visit. */ } };
   const clean = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
   const placeKey = (place, location) => [clean(state.city), clean(state.country), clean(place), clean(location)].join('|');
-  const saved = key => { const row = lookups().get(key); return row ? { lat: row[0], lon: row[1], found: true } : null; };
+  const saved = key => { const row = lookups().get(key); return Array.isArray(row) ? { lat: row[0], lon: row[1], found: true, rough: Boolean(row[2]) } : null; };
   const point = item => { const at = getBestRouteCoordinates(item, { requireSignature: false }); return at && R.valid({ lat: at.lat, lon: at.lon }) ? { lat: at.lat, lon: at.lon } : saved(placeKey(item.place, item.location)); };
   const address = stay => stay.booking.location || stay.booking.address || '';
   function home(stay) {
@@ -22,31 +24,49 @@
     return saved(placeKey(stay.title, address(stay)));
   }
   const routesOf = view => R.build(view, { point, home, colors: COLORS });
-  const redraw = () => { glance.workspace.render(); window.dispatchEvent(new Event('triplog:places')); };
-  async function lookUp() {
-    const view = glance.workspace.describe(), rows = routesOf(view).missing, trip = state.id, seen = new Set(); if (!rows.length || looking) return;
-    looking = trip; redraw();
-    let hits = 0, place = null;
-    try { const tools = window.TripLog.features.travelCompanion.toolsModel; place = tools.destination(state) || window.TripLog.data.destinationCoordinates.get(window.TripLog.features.home.tripSummary.scene(state).destinationId); } catch (_) { /* Without a city the search is only less exact. */ }
-    const near = place && R.valid({ lat: Number(place.lat), lon: Number(place.lon) }) ? { lat: Number(place.lat), lon: Number(place.lon) } : null, context = buildTripDestinationQuery();
-    for (const row of rows) {
-      const target = row.stay ? { place: row.stay.title, location: address(row.stay) } : { place: row.item.place, location: row.item.location }, key = placeKey(target.place, target.location);
-      if (seen.has(key) || !(target.place || target.location)) continue; seen.add(key);
-      try {
-        const at = await fetchLatLngForItineraryItem(target, { maxQueries: 2, context, near, validateCoords: coords => !near || R.distance(near, { lat: Number(coords.lat), lon: Number(coords.lon) }) < 600 });
-        if (state.id !== trip) { looking = ''; return; }
-        if (at && R.valid({ lat: Number(at.lat), lon: Number(at.lon) })) { lookups().set(key, [Number(at.lat), Number(at.lon)]); hits++; }
-      } catch (_) { /* The next place may still be found. */ }
-    }
-    looking = '';
-    if (hits) try { localStorage.setItem(FOUND, JSON.stringify([...lookups()].slice(-400))); } catch (_) { /* Kept for this visit. */ }
-    showToast(hits ? `위치 ${hits}곳 찾음` : '찾은 위치 없음'); redraw();
+  const redraw = () => { clearTimeout(soon); soon = 0; glance.workspace.render(); window.dispatchEvent(new Event('triplog:places')); };
+  // What still has no place on the map, the day on screen first.
+  function wanted(view, first = null, wishes = []) {
+    const rows = routesOf(view).missing.map(row => row.stay ? { name: row.stay.title, location: address(row.stay), group: view.dates[Math.max(0, row.stay.from)] || '' } : { name: row.item.place, location: row.item.location, link: row.item.mapQuery, group: row.date });
+    for (const item of wishes) if (!point(item)) rows.push({ name: item.place, location: item.location, link: item.mapQuery, group: 'wish' });
+    const seen = new Set(), day = first === null ? '' : view.dates[first];
+    return rows.filter(row => row.name || row.location).map(row => ({ ...row, name: row.name || row.location, key: placeKey(row.name, row.location), link: [row.link, row.location, row.name].find(value => /https?:\/\//i.test(String(value || ''))) || '' })).filter(row => !seen.has(row.key) && seen.add(row.key)).sort((a, b) => Number(b.group === day) - Number(a.group === day));
+  }
+  const tried = row => { const at = lookups().get(row.key); return typeof at === 'number' && Date.now() - at < DAY; };
+  async function lookUp(rows, quiet = false) {
+    if (!rows.length || looking) return;
+    const trip = looking = state.id, run = job = new AbortController(), hits = new Set(); redraw();
+    let failed = false;
+    try {
+      const result = await window.TripLog.services.maps.placeFinder.find(rows, { signal: run.signal, onFound: (key, at) => {
+        if (state.id !== trip) { run.abort(); return; }
+        lookups().delete(key); lookups().set(key, [at.lat, at.lon, at.rough ? 1 : 0]); hits.add(key); if (!soon) soon = setTimeout(redraw, 250);
+      } });
+      failed = result.failed;
+    } catch (_) { failed = true; }
+    looking = ''; job = null; if (state.id !== trip) { redraw(); return; }
+    // A place nobody knows is not asked about again today; a lost connection is.
+    if (failed) { pause = Date.now() + 90000; if (retries++ < 4) setTimeout(redraw, 91000); } else for (const row of rows) if (!hits.has(row.key)) lookups().set(row.key, Date.now());
+    keep(); redraw();
+    if (!quiet) showToast(failed && !hits.size ? { title: '위치 찾기 실패', note: '연결 확인', icon: 'alert', tone: 'yellow' } : hits.size ? { title: `위치 ${hits.size}곳 찾음`, icon: 'pin', tone: 'pink' } : { title: '찾은 위치 없음', note: '지도 링크로 지정', icon: 'pin', tone: 'pink' });
+  }
+  // Runs by itself when a map opens, so nobody has to ask for it.
+  function seek(view, first = null, wishes = []) {
+    if (looking && looking !== state.id) job?.abort();
+    if (looking || !navigator.onLine || Date.now() < pause) return;
+    const rows = wanted(view, first, wishes).filter(row => !tried(row)); if (rows.length) queueMicrotask(() => lookUp(rows, true));
+  }
+  // The button: search once more, or choose the place by hand when that failed.
+  function findNow(view, first = null) {
+    const rows = wanted(view, first), left = routesOf(view).missing.filter(row => row.item && (first === null || row.date === view.dates[first])), item = left.find(row => tried({ key: placeKey(row.item.place, row.item.location) }))?.item;
+    if (item && canWriteItinerary() && !rows.some(row => !tried(row))) { const saved_ = findItineraryItem(item.id); if (saved_) { window.TripLog.features.itinerary.editor.open(saved_, { find: true }); return; } }
+    lookUp(rows);
   }
 
   /* ---- What is drawn on top ---- */
   const at = (w, h, html, z = 2, style = '') => ({ w, h, z, html: `<div class="row ctr" style="width:${w}px;height:${h}px;${style}">${html}</div>` });
   const halo = 'text-shadow:-1.5px 0 #fff,1.5px 0 #fff,0 -1.5px #fff,0 1.5px #fff,1px 1px #fff,-1px -1px #fff,1px -1px #fff,-1px 1px #fff';
-  const dot = (color, z) => at(z, z, `<span class="w100 bg-white" style="height:100%;border-radius:50%;border:3px solid ${color}"></span>`, 2);
+  const dot = (color, z, rough = false) => at(z, z, `<span class="w100 bg-white" style="height:100%;border-radius:50%;border:3px ${rough ? 'dashed' : 'solid'} ${color}"></span>`, 2);
   const bed = z => at(z, z, `<span class="row ctr w100 bg-lilac" style="height:100%;border-radius:50%;border:2px solid ${C.ink};box-shadow:0 2.5px 0 ${C.ink}">${ic('bed', Math.round(z * .58), 'white')}</span>`, 5);
   const measure = (value, size) => Math.ceil([...value].reduce((sum, char) => sum + (/[\u1100-\uffdc]/.test(char) ? .9 : .6), 0) * size) + 4;
   const clip = (value, limit) => [...value].length > limit ? `${[...value].slice(0, limit - 1).join('')}…` : value;
@@ -67,7 +87,7 @@
 
     const homes = route.beds.filter(row => shownBeds.has(row.stay) && visible(row));
     if (only === null) homes.forEach(row => put(row, bed(bedSize)));
-    days.forEach(row => row.stops.forEach(stop => { if (!visible(stop) || stop.bed && !stop.mark) return; if (only === null) { if (!stop.bed) put(stop, dot(tone(row), big ? 14 : 11)); } }));
+    days.forEach(row => row.stops.forEach(stop => { if (!visible(stop) || stop.bed && !stop.mark) return; if (only === null) { if (!stop.bed) put(stop, dot(tone(row), big ? 14 : 11, stop.rough)); } }));
 
     /* One day: numbers in order, and a face where the traveler stands. */
     if (only !== null) days.forEach(row => row.stops.forEach(stop => {
@@ -77,7 +97,7 @@
       const picked = own?.sel && own.sel === stop.mark.id, press = own?.pick ? (html, size) => `<button type="button" class="btn w100" data-act="pin" data-id="${text(stop.mark.id)}" aria-label="${text(stop.name)}" aria-pressed="${Boolean(picked)}" style="height:${size}px;border-radius:50%">${html}</button>` : html => html;
       if (picked) put(stop, at(z + 14, z + 14, press(`<span class="row ctr w100 disp bg-yellow" style="height:100%;border-radius:50%;border:2.5px solid ${C.ink};box-shadow:0 3px 0 ${C.ink};font-size:${Math.round((z + 14) * .5)}px;line-height:1">${stop.mark.no}</span>`, z + 14), 8));
       else if (stop.mark.here && !still) put(stop, at(z + 14, z + 14, press(K.face(glance.workspace.me(), z + 10, true), z + 14), 6));
-      else put(stop, at(z, z, `<span class="row ctr w100 disp" style="height:100%;border-radius:50%;border:3px solid ${row.color};background:${gone ? '#F6D3E1' : '#fff'};font-size:${Math.round(z * .54)}px;line-height:1">${stop.mark.no}</span>`.replace(/^[\s\S]*$/, html => press(html, z)) + (own?.booked && stop.mark.booking ? `<span class="abs row ctr bg-white b" style="right:-9px;top:-9px;width:22px;height:22px;border-radius:7px">${ic('ticket', 16, 'mint')}</span>` : ''), 5));
+      else put(stop, at(z, z, `<span class="row ctr w100 disp" style="height:100%;border-radius:50%;border:3px ${stop.rough ? 'dashed' : 'solid'} ${row.color};background:${gone ? '#F6D3E1' : '#fff'};font-size:${Math.round(z * .54)}px;line-height:1">${stop.mark.no}</span>`.replace(/^[\s\S]*$/, html => press(html, z)) + (own?.booked && stop.mark.booking ? `<span class="abs row ctr bg-white b" style="right:-9px;top:-9px;width:22px;height:22px;border-radius:7px">${ic('ticket', 16, 'mint')}</span>` : ''), 5));
     }));
 
     (own?.wishes || []).forEach(row => { if (visible(row)) put(row, at(big ? 40 : 34, big ? 40 : 34, `<button type="button" class="btn row ctr w100 bg-pink b" data-act="wish-pin" data-id="${text(row.id)}" aria-label="${text(row.name)}" style="height:100%;border-radius:50%;box-shadow:0 2.5px 0 ${C.ink}">${ic('heart', big ? 22 : 19, 'white')}</button>`), 6); });
@@ -185,7 +205,7 @@
     current.rows = compose(route, view, { w, h, camera, big, only, hot, small: w < 350, block, own });
     part('paper').innerHTML = ready ? '' : paper(w, h, rows, toScreen, width);
     part('pins').innerHTML = pins(current.rows, toScreen);
-    const lost = route.missing.length, busy = Boolean(looking);
+    const lost = (only === null ? route.missing : route.missing.filter(row => row.stay || row.date === view.days[only]?.date)).length, busy = Boolean(looking);
     part('tools').style.cssText = own?.low ? `position:absolute;inset:0 0 ${own.low}px;pointer-events:none` : 'position:static';
     part('tools').innerHTML = `${large?.open || own ? '' : `<button type="button" class="btn abs row ctr bg-white b" data-gl="map-large" aria-label="지도 크게 보기" style="right:12px;top:12px;width:44px;height:44px;border-radius:13px;box-shadow:0 2.5px 0 ${C.ink}">${ic('map', 22, 'yellow')}</button>`}
       ${lost ? `<button type="button" class="btn abs row ctr g6 bg-white b f13 w8 nw" data-gl="map-find"${busy ? ' disabled' : ''} style="left:12px;top:${own?.top || 12}px;height:44px;padding:0 13px 0 10px;border-radius:13px;box-shadow:0 2.5px 0 ${C.ink};pointer-events:auto">${ic('pin', 18, 'pink')}${busy ? '찾는 중' : `위치 없음 ${lost}`}</button>` : ''}
@@ -279,6 +299,7 @@
   // The middle card and the bright line on the map always show the same day.
   function mountMap(root, view, ui) {
     const box = root.querySelector('[data-gl-map]'), layout = glance.workspace.layout(), only = view.dates.indexOf(ui.route), cards = root.querySelector('[data-gl-cards]'), at = cards ? Number(cards.dataset.at) : null;
+    seek(view, only < 0 ? null : only);
     if (box) show(box, view, { only: only < 0 ? null : only, hot: only < 0 && cards ? at : null, big: layout.desk });
     if (!cards) return;
     const list = [...cards.children], center = i => { const card = list[i]; return card ? card.offsetLeft - (cards.clientWidth - card.clientWidth) / 2 : 0; };
@@ -292,7 +313,7 @@
     }, 90); }, { passive: true });
   }
   function act(gl) {
-    if (gl === 'map-find') { lookUp(); return true; }
+    if (gl === 'map-find') { const view = current?.view || glance.workspace.describe(); findNow(view, current ? current.only : null); return true; }
     if (gl === 'map-retry') { status = 'idle'; connect(); paint(); return true; }
     if (gl === 'map-large') { enlarge(); return true; }
     return false;
@@ -305,5 +326,5 @@
     let street = ''; try { street = await Street.picture({ ...camera, w, h }, { width: 4.5, lines: features(rows) }, { ratio }); } catch (_) { /* The paper version is complete on its own. */ }
     return { street: Boolean(street), html: `<div class="rel hid" style="width:${w}px;height:${h}px">${street ? `<img src="${street}" alt="" width="${w}" height="${h}">` : paper(w, h, rows, toScreen, 4.5)}${overlay}${street || route.points.some(row => row.found) ? `<span class="abs f12 nw" style="left:8px;bottom:6px;padding:2px 7px;border-radius:8px;background:rgba(255,255,255,.88);color:#4B556B;z-index:6">${street ? 'OpenFreeMap © OpenMapTiles ' : ''}© OpenStreetMap</span>` : ''}</div>` };
   }
-  window.TripLog.register('features.glance.routes', { attach: show, points: (view, only) => { const route = routesOf(view); return (only === null || only === undefined ? route.points : route.days[only].stops).length; }, wishPoint: point, missing: view => routesOf(view).missing.length, page, mountMap, release, act, still: still_, routesOf, badge, status: () => status });
+  window.TripLog.register('features.glance.routes', { attach: show, points: (view, only) => { const route = routesOf(view); return (only === null || only === undefined ? route.points : route.days[only].stops).length; }, wishPoint: point, missing: (view, only = null) => routesOf(view).missing.filter(row => only === null || row.date === view.dates[only]).length, looking: () => Boolean(looking), seek, findNow, page, mountMap, release, act, still: still_, routesOf, badge, status: () => status });
 })();

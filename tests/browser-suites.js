@@ -30,6 +30,7 @@ module.exports = [
   'controls-browser-regression.js',
   'travel-wallet-browser-regression.js',
   'itinerary-plan-browser-regression.js',
+  'place-lookup-browser-regression.js',
   'itinerary-route-browser-regression.js',
   'itinerary-summary-browser-regression.js',
 ];

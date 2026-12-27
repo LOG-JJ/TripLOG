@@ -41,9 +41,18 @@
 
 요약의 동선 지도는 MapLibre GL JS 5.24.2(`vendor/maplibre-gl-5.24.2/`)로 그리고, 바탕 지도는 OpenFreeMap에서 받습니다. 라이브러리는 버전을 고정한 npm 패키지에서 `npm run prepare:sync`가 복사하며 라이선스와 체크섬을 함께 둡니다. 지도 모양은 `src/app/data/map-style.js`에 있어 외부 스타일을 불러오지 않습니다.
 
-OpenFreeMap에는 지도 조각 번호와 글자 묶음 번호만 보내고 쿠키와 리퍼러는 뺍니다. 여행 이름, 일정, 장소 이름, 정확한 좌표, 계정은 보내지 않습니다. 받는 쪽에는 접속 IP와 보고 있는 지역이 기록될 수 있습니다. 선·이름·그림은 기기에서 그립니다. 위치가 없는 장소는 사용자가 `위치 찾기`를 누를 때만 앱의 기존 주소 검색을 쓰고, 찾은 좌표는 그 기기에만 저장합니다. 지도 위에는 OpenFreeMap·OpenMapTiles·OpenStreetMap 출처를 표시합니다.
+OpenFreeMap에는 지도 조각 번호와 글자 묶음 번호만 보내고 쿠키와 리퍼러는 뺍니다. 여행 이름, 일정, 장소 이름, 정확한 좌표, 계정은 보내지 않습니다. 받는 쪽에는 접속 IP와 보고 있는 지역이 기록될 수 있습니다. 선·이름·그림은 기기에서 그립니다. 위치가 없는 장소는 아래 '장소 위치 찾기'로 지도를 열 때 자동으로 찾고, 찾은 좌표는 그 기기에만 저장합니다. 지도 위에는 OpenFreeMap·OpenMapTiles·OpenStreetMap 출처를 표시합니다.
 
 지도 Worker는 기존 `worker-src 'self' blob:`으로 실행되어 CSP를 넓히지 않았습니다.
+
+## 장소 위치 찾기
+
+지도를 열 때 좌표가 없는 장소의 이름을 찾습니다(`src/app/services/maps/place-finder.js`). 순서는 붙여넣은 지도 링크, 이름이 그대로 등록된 곳(Nominatim), 발음·간판 이름으로 찾기, 주소와 위키백과입니다. API 키와 계정은 쓰지 않습니다.
+
+- `functions/api/places.js`(Cloudflare Pages Function)는 장소 이름 최대 40개, 도시 이름, 국가 코드, 도시 중심의 대략 좌표만 받아 공개 지도 서버(Overpass 두 곳, Geofabrik Postpass)에 묻고 답을 7일 동안 캐시합니다. 질문은 `place-match.js`가 만들며 호출하는 쪽의 질의문은 받지 않습니다. 이 함수가 없거나 바쁘면 브라우저가 같은 서버에 직접 묻습니다.
+- `functions/api/map-link.js`는 `maps.app.goo.gl`·`goo.gl/maps` 링크의 이동 주소만 따라가 최종 주소를 돌려줍니다. 구글 주소 밖으로는 따라가지 않고 페이지 내용은 읽지 않습니다.
+- 두 함수 모두 같은 출처의 POST만 받고 크기와 형식을 확인하며, 입력을 로그에 남기지 않습니다.
+- 여행 이름, 날짜, 메모, 멤버, 계정은 보내지 않습니다. 받는 쪽에는 장소 이름과 접속 IP(함수를 거치면 Cloudflare의 IP)가 기록될 수 있습니다. 자료는 OpenStreetMap(ODbL)이며 지도에 출처를 표시합니다.
 
 ## 점검의 한계
 

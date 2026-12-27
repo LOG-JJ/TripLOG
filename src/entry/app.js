@@ -81,6 +81,8 @@
     "services/maps/query-utils.js",
     "shared/time-utils.js",
     "services/maps/geocoding.js",
+    "services/maps/place-match.js",
+    "services/maps/place-finder.js",
     "services/maps/domestic-route.js",
     "services/maps/domestic-map.js",
     "features/settings/map-geocoding-settings.js",

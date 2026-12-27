@@ -16,6 +16,7 @@
 | 브라우저 저장·동기화 | `src/app/persistence/`, `src/app/sync/`. 기기 저장, 서버 확인, 충돌과 복구를 다룹니다. |
 | 인증·파일·통신·명령 | `cli/lib/`, `cli/adapters/`, `cli/commands/` |
 | 터미널 입력·화면 | `cli/tui/`. 도메인 쓰기는 adapter를 통합니다. |
+| Cloudflare Pages Function | `functions/api/`. 장소 위치 찾기와 지도 짧은 링크 풀기입니다. 정적 파일과 별도로 푸시할 때 함께 배포되며 `dist/`에는 들어가지 않습니다. 로컬 미리보기에는 없어 브라우저가 공개 지도 서버에 직접 묻습니다. |
 | DB·Edge Function | `supabase/migrations/`, `supabase/functions/`. 이전 마이그레이션 이력은 보존합니다. |
 | 회귀 검사 | `tests/*-regression.js`. 브라우저 검사는 `tests/browser-suites.js`에 등록합니다. |
 | 합성 입력·격리 도구 | `tests/fixtures/`, `tests/helpers/`. 운영 세션과 여행을 사용하지 않습니다. |

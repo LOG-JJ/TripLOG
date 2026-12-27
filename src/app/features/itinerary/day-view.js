@@ -56,12 +56,17 @@
     if (memo) extra.push(`<span class="row g4 f14 w7 grow">${ic('chat', 20, 'yellow')}<span class="cut">${esc(memo)}</span></span>`);
     return `<div class="abs b bg-white hid" role="dialog" aria-labelledby="dayCardTitle" data-key="card" style="z-index:12;right:16px;top:16px;width:326px;border-radius:20px;${hard}"><div class="row ctr bg-${row.tone} rel" style="height:158px;border-bottom:${bd}">${S.picture(row.art, 232)}${ib('x', '닫기', { i: 20, cls: 'abs bg-white b', st: 'right:10px;top:10px;border-radius:50%', at: act('unpick') })}</div><div style="padding:14px 16px 18px"><div class="row g8">${row.no ? number(row.no) : ''}<h3 class="m0 f21 w8 lh28 cut" id="dayCardTitle" tabindex="-1">${esc(row.name)}</h3></div><div class="row btw g8 mt6">${P.span(row.from, row.to, 21)}${P.area(item) ? `<span class="row g4 f14 c-sub" style="min-width:0">${ic('pin', 17, 'pink')}<span class="cut">${esc(P.area(item))}</span></span>` : ''}</div>${way ? `<div class="mt14" style="padding-top:14px;border-top:1.5px dashed ${C.edge}">${way}</div>` : ''}${extra.length ? `<div class="row g12 mt12" style="min-height:46px;border-top:1.5px dashed ${C.edge};padding-top:10px">${extra.join('')}</div>` : ''}<div class="row g8 mt12"><div class="grow">${url ? B('길찾기', { icon: 'nav', ifill: 'white', h: 50, cls: 'w100', link: url }) : B('일정 편집', { icon: 'edit', ifill: 'white', h: 50, cls: 'w100', at: act('edit', { id: row.id }), off: !canEdit() })}</div>${url && canEdit() ? ib('edit', '일정 편집', { s: 50, i: 23, fill: 'mint', cls: 'bg-white b', at: act('edit', { id: row.id }) }) : ''}</div></div></div>`;
   }
+  // Nothing to draw yet: say why, and offer the way out.
+  function blankMap(day) {
+    const lost = glance.routes.missing(view, day.index), busy = lost && glance.routes.looking();
+    return `<span class="f16 w7 c-sub" role="status">${busy ? '위치 찾는 중' : lost ? '위치를 못 찾음' : '지도에 보일 장소 없음'}</span>${lost && !busy ? B(canEdit() ? '위치 지정' : '다시 찾기', { icon: 'pin', ifill: 'pink', k: 'w', h: 48, fs: 15, at: act('place-find') }) : ''}`;
+  }
   function deskPage(w) {
     const day = dayAt(), picked = ui.pick && !window.TripLog.features.itinerary.editor?.isOpen() && stopsOf(day).find(row => row.id === ui.pick), points = glance.routes.points(view, day.index) || wishPoints().length;
     return `${deskHead('일정', `${S.seg([['날짜별', act('nothing')], ['요약', act('summary')]], 0, { cls: 'no', h: 40, px: 18, label: '보기' })}${B('가고 싶은 곳', { icon: 'heart', k: 'w', h: 48, fs: 15, ifill: 'pink', at: act('ideas') })}${canEdit() ? B('일정 추가', { icon: 'plus', h: 48, fs: 15, at: act('add', { date: day.date }) }) : ''}`)}
 <div class="row g10 px32" data-scroll="days" role="tablist" aria-label="날짜" style="padding-top:9px;padding-bottom:20px;overflow:auto hidden">${view.days.map(row => deskDay(row, row === day)).join('')}</div>
 <div class="row str" style="border-top:${bd}"><section class="no px20 pt20 pb24" style="width:430px;border-right:${bd}">${P.dayHead(day)}${P.facts(day)}<div class="mt8">${lineOf(day, 389, 20)}</div>${canEdit() ? `<div class="mt16">${P.add(389, act('add', { date: day.date }))}</div>` : ''}${credit(day)}</section>
-<section class="grow rel hid" data-map-area style="min-height:820px;background:#EEF1EA"><div class="abs l0 r0" style="top:0;left:0;right:0;height:max(820px, min(100%, calc(100vh - 24px)));position:sticky" data-key="sticky"><div data-hold data-key="map" class="gl" data-map-slot style="position:absolute;inset:0"></div>${points ? '' : `<div class="abs row ctr col g12" style="inset:0;align-items:center">${S.picture('travel', 180)}<span class="f16 w7 c-sub">지도에 보일 장소 없음</span></div>`}<div class="abs row g8" style="left:16px;top:16px;z-index:10">${lenses()}</div>${picked ? placeCard(picked) : ''}</div></section></div>`;
+<section class="grow rel hid" data-map-area style="min-height:820px;background:#EEF1EA"><div class="abs l0 r0" style="top:0;left:0;right:0;height:max(820px, min(100%, calc(100vh - 24px)));position:sticky" data-key="sticky"><div data-hold data-key="map" class="gl" data-map-slot style="position:absolute;inset:0"></div>${points ? '' : `<div class="abs row ctr col g12" style="inset:0;align-items:center">${S.picture('travel', 180)}${blankMap(day)}</div>`}<div class="abs row g8" style="left:16px;top:16px;z-index:10">${lenses()}</div>${picked ? placeCard(picked) : ''}</div></section></div>`;
   }
 
   /* ---- Full map on a phone ---- */
@@ -250,7 +255,7 @@ ${ui.calendar ? `<div class="abs bg-white b" data-key="calendar" style="left:12p
     book: target => window.TripLog.features.travelCompanion.workspace.newReservation(target.dataset.kind),
     map: () => openMap(dayAt().date), 'map-close': () => closeMap(), calendar: () => { ui.calendar = !ui.calendar; draw(); },
     layer: target => { const { name } = target.dataset; ui.layers[name] = !ui.layers[name]; draw(); if (name === 'wish' && ui.layers.wish && !wishPoints().length) window.TripLog.ui.toast.show({ title: P.wishes().length ? '위치를 아는 곳 없음' : '담아 둔 곳 없음', icon: 'heart', tone: 'pink' }); },
-    pin: target => pick(target.dataset.id), 'wish-pin': target => edit(target.dataset.id), here: locate,
+    'place-find': () => glance.routes.findNow(view, dayAt().index), pin: target => pick(target.dataset.id), 'wish-pin': target => edit(target.dataset.id), here: locate,
   };
   function locate() {
     if (!navigator.geolocation) { window.TripLog.ui.toast.show({ title: '위치를 쓸 수 없는 기기', icon: 'alert', tone: 'yellow' }); return; }
@@ -277,6 +282,7 @@ ${ui.calendar ? `<div class="abs bg-white b" data-key="calendar" style="left:12p
   }
   function after({ w, desk: wide }) {
     const host = page.host, slot = host.querySelector('[data-map-slot]'), day = view.days.length && dayAt();
+    if (day && !drag && ui.face !== 'order') glance.routes.seek(view, day.index, ui.layers.wish ? P.wishes() : []);
     if (slot && day) {
       const big_ = ui.face === 'map', own = big_ || wide ? { pick: true, sel: ui.pick, wishes: wishPoints(), lines: ui.layers.route, booked: ui.layers.book, here: ui.here, low: big_ ? 206 : 0, top: big_ ? 122 : 72, pad: big_ ? { top: 170, right: 58, bottom: 250, left: 58 } : { top: 110, right: ui.pick ? 380 : 90, bottom: 80, left: 90 }, focus: big_ ? ui.pick : '', block: big_ ? [[0, 0, w, 116], [0, slot.clientHeight - 208, w, slot.clientHeight]] : [[0, 0, 420, 68], ...(ui.pick ? [[slot.clientWidth - 350, 0, slot.clientWidth, 480]] : [])] } : { pick: false, wishes: [], bare: false, pad: { top: 40, right: 60, bottom: 34, left: 44 } };
       if (!glance.routes.attach(slot, view, { only: day.index, hot: null, big: wide, own })) glance.routes.release(host);

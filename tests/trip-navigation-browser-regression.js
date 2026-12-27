@@ -21,6 +21,7 @@ async function main() {
         }
       };
     });
+    await context.route("**/api/places", route => route.fulfill({ contentType: "application/json", body: '{"elements":[]}' }));
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => {

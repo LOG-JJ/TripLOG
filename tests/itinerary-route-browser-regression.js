@@ -32,6 +32,8 @@ async function main() {
       const plan = () => page.evaluate(() => JSON.parse(JSON.stringify(state.itineraryItems))), before = await plan(), link = page.locator('#itineraryTransitRoute [data-transit-map]');
       const open = async () => { await page.evaluate(() => TripLog.features.itinerary.transitEditor.open('peak', 'udo')); await page.click('#itineraryTransitDialog [data-act=route]'); await page.locator('#itineraryTransitRoute[open]').waitFor(); };
       const resolved = () => page.waitForFunction(() => document.querySelector('#itineraryTransitRoute [data-transit-map]').href.includes('slat='));
+      // The map finds its own places first; only the way between two is counted.
+      await page.waitForFunction(() => { const { workspace, routes } = window.TripLog.features.glance; return !routes.looking() && !routes.missing(workspace.describe()); }); requests.length = 0;
       await open(); await resolved();
       const first = new URL(await link.getAttribute('href')); assert.equal(first.hostname, 'map.naver.com'); assert.equal(first.searchParams.get('stext'), '우도'); assert.equal(first.searchParams.get('etext'), '성산일출봉');
       assert(Math.abs(Number(first.searchParams.get('slat')) - 33.5072572) < .01, 'a guessed coordinate is looked up again');

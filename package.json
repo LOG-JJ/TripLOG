@@ -25,7 +25,7 @@
     "test:browser": "npm run prepare:sync && node tests/run-browser-regressions.js",
     "test:offline": "node tests/sync-offline-browser-regression.js",
     "test:edge": "node tests/run-edge-regressions.js",
-    "test:maps": "node tests/coordinate-cache-regression.js && node tests/place-selection-regression.js",
+    "test:maps": "node tests/coordinate-cache-regression.js && node tests/place-selection-regression.js && node --no-warnings tests/place-match-regression.js",
     "test:order": "node tests/itinerary-order-regression.js && node tests/expense-order-regression.js",
     "test:allocation": "node tests/expense-allocation-regression.js && node tests/settlement-ledger-regression.js && node tests/money-regression.js",
     "test:print": "node tests/print-report-regression.js && node tests/report-browser-regression.js",

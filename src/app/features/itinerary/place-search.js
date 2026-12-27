@@ -1,5 +1,5 @@
 const placeSearchResultCache = new Map();
-const PLACE_LOOKUP_BUDGET_MS = 2500;
+const PLACE_LOOKUP_BUDGET_MS = 24000;
 
 // Looks a place up within the time a person waits. An empty list still lets
 // the words themselves be searched on the map.
@@ -26,15 +26,37 @@ async function fetchPlaceSearchResults(query, controller) {
   const coordinateCandidate = createCoordinateTextPlaceCandidate(query);
   if (coordinateCandidate) return [coordinateCandidate];
 
+  // A link shared from a map app says exactly where it is, or at least a name.
+  const finder = window.TripLog.services.maps.placeFinder; let linkAddress = "";
+  if (/https?:\/\//i.test(query)) {
+    const link = await finder.openLink(query, controller.signal);
+    if (!link || controller.signal.aborted) return [];
+    if (Number.isFinite(link.lat)) return [{ id: `coordinate-text:${link.lat},${link.lon}`, place: link.name || "지도 좌표", location: link.address || link.name || `위도 ${link.lat}, 경도 ${link.lon}`,
+      mapQuery: link.name ? link.url : `${link.lat},${link.lon}`, lat: link.lat, lon: link.lon, type: "직접 좌표", source: "coordinate-text", precision: "exact" }];
+    if (!link.name) return [];
+    query = link.name; linkAddress = link.address;
+  }
+
   const googleResults = await fetchGooglePlacesPlaceSearchResults(query, controller);
   if (controller.signal.aborted) return [];
   if (googleResults.some(hasPlaceSearchCoordinates)) return googleResults;
 
-  for (const searchQuery of buildPlaceSearchQueries(query)) {
-    const results = await fetchNominatimPlaceSearchResults(searchQuery, controller);
-    if (controller.signal.aborted) return [];
-    if (results.some(hasPlaceSearchCoordinates)) return results;
-  }
+  // Both kinds of map search at once: one knows the Korean name, the other the
+  // sign on the door. Whichever fits first is enough.
+  const sign = finder.list(query, controller.signal).then(rows => rows.map(row => ({ id: `osm:${row.lat},${row.lon}`, place: query, location: [row.title, row.address].filter(Boolean).join(", "),
+    lat: row.lat, lon: row.lon, type: "지도 검색", source: "nominatim-search" }))).catch(() => []);
+  const named = (async () => {
+    for (const searchQuery of [...new Set([query, ...(linkAddress ? [linkAddress] : buildPlaceSearchQueries(query))])].slice(0, 2)) {
+      if (controller.signal.aborted) return [];
+      const results = (await fetchNominatimPlaceSearchResults(searchQuery, controller).catch(() => [])).filter(hasPlaceSearchCoordinates);
+      if (results.length) return results;
+    }
+    return [];
+  })();
+  const quick = await Promise.race([named, sign.then(rows => rows.length ? rows : named)]);
+  if (controller.signal.aborted) return [];
+  const results = quick.length ? quick : await sign;
+  if (results.length) return results;
 
   return controller.signal.aborted ? [] : fetchKnowledgePlaceSearchResults(query, controller);
 }
