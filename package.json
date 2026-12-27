@@ -27,10 +27,11 @@
     "test:edge": "node tests/run-edge-regressions.js",
     "test:maps": "node tests/coordinate-cache-regression.js && node tests/place-selection-regression.js",
     "test:order": "node tests/itinerary-order-regression.js && node tests/expense-order-regression.js",
-    "test:allocation": "node tests/expense-allocation-regression.js && node tests/settlement-ledger-regression.js",
-    "test:print": "node tests/print-report-regression.js && node tests/print-export-browser-regression.js",
-    "test": "npm run test:source && npm run test:sync && node tests/sync-navigation-regression.js && node tests/persistence-backup-regression.js && node tests/travel-companion-regression.js && node tests/travel-tools-regression.js && node tests/member-splits-regression.js && node tests/companion-experience-regression.js && node tests/redesign-regression.js && npm run test:maps && npm run test:order && npm run test:allocation && node tests/country-search-regression.js && node tests/destination-scenes-regression.js && node tests/time-picker-regression.js && node tests/receipt-parser-regression.js && node tests/receipt-json-regression.js && node tests/print-report-regression.js && node tests/travel-costs-regression.js && node tests/itinerary-art-regression.js && npm run test:cli && npm run test:terminal",
+    "test:allocation": "node tests/expense-allocation-regression.js && node tests/settlement-ledger-regression.js && node tests/money-regression.js",
+    "test:print": "node tests/print-report-regression.js && node tests/report-browser-regression.js",
+    "test": "npm run test:source && npm run test:sync && node tests/sync-navigation-regression.js && node tests/persistence-backup-regression.js && node tests/travel-companion-regression.js && node tests/travel-tools-regression.js && node tests/member-splits-regression.js && node tests/companion-experience-regression.js && node tests/redesign-regression.js && node tests/glance-regression.js && npm run test:maps && npm run test:order && npm run test:allocation && node tests/country-search-regression.js && node tests/destination-scenes-regression.js && node tests/weather-regression.js && node tests/time-picker-regression.js && node tests/receipt-parser-regression.js && node tests/receipt-json-regression.js && node tests/print-report-regression.js && node tests/travel-costs-regression.js && npm run test:quick-add && node tests/itinerary-art-regression.js && npm run test:cli && npm run test:terminal",
     "test:source": "node tests/source-integrity-regression.js && node tests/cli-source-regression.js && node tests/security-regression.js && npm run security:check",
+    "test:quick-add": "node tests/quick-add-regression.js",
     "test:tools": "node tests/travel-tools-regression.js"
   },
   "devDependencies": {
@@ -45,6 +46,7 @@
     "@dnd-kit/collision": "0.5.1",
     "@dnd-kit/dom": "0.5.1",
     "@supabase/supabase-js": "2.107.0",
+    "maplibre-gl": "5.24.2",
     "motion": "14.3.0",
     "qrcode-generator": "2.0.4",
     "suncalc": "1.9.0",

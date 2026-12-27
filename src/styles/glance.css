@@ -1,0 +1,191 @@
+/* Trip summary: timetable, routes, game board and the pictures made of them.
+ * Short layout classes keep the drawn parts readable and also style the copy
+ * that is turned into an image, so everything here hangs below .gl alone. */
+.gl { --ink: #17203a; --sub: #56607a; --edge: #c6cedb; --wash: #f3f6fa; --body: 'TripLOG Collaboration', 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; --disp: 'TripLOG Jua', 'TripLOG Collaboration', 'Pretendard', sans-serif; position: relative; box-sizing: border-box; color: var(--ink); font-family: var(--body); font-size: 15px; font-weight: 400; line-height: 1.45; letter-spacing: -.2px; }
+.gl *, .gl *::before { box-sizing: border-box; }
+.gl :is(h1, h2, h3, p) { margin: 0; }
+.gl :is(img, svg) { display: block; flex: none; max-width: none; }
+/* Buttons keep the look given by their own classes. */
+.gl .btn { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; color: inherit; font-family: inherit; font-size: inherit; font-weight: inherit; line-height: inherit; letter-spacing: inherit; text-align: center; text-decoration: none; }
+.gl .row { display: flex; align-items: center; }
+.gl .col { display: flex; flex-direction: column; }
+.gl .ctr { justify-content: center; }
+.gl .btw { justify-content: space-between; }
+.gl .str { align-items: stretch; }
+.gl .top { align-items: flex-start; }
+.gl .grow { flex: 1 1 0; min-width: 0; }
+.gl .no { flex: none; }
+.gl .rel { position: relative; }
+.gl .abs { position: absolute; }
+.gl .hid { overflow: hidden; }
+.gl .t0 { top: 0; } .gl .l0 { left: 0; } .gl .rt0 { right: 0; } .gl .bo0 { bottom: 0; }
+.gl .w100 { width: 100%; }
+.gl .nw { white-space: nowrap; }
+.gl .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl .tc { text-align: center; } .gl .tr { text-align: right; }
+.gl .num { font-variant-numeric: tabular-nums; }
+.gl .disp { font-family: var(--disp); font-weight: 400; letter-spacing: .005em; word-spacing: -.08em; -webkit-text-stroke: .014em currentColor; }
+:is(.gl, .sk) :is(.gl-unit, .gl-body) { font-family: var(--body, var(--tk-font)); letter-spacing: -.2px; -webkit-text-stroke: 0; }
+:is(.gl, .sk) .gl-unit { margin: 0 3px 0 1px; }
+.gl .b { border: 1.5px solid var(--ink); }
+.gl .hard { box-shadow: 0 3px 0 var(--ink); }
+.gl .g2 { gap: 2px; } .gl .g4 { gap: 4px; } .gl .g5 { gap: 5px; } .gl .g6 { gap: 6px; } .gl .g8 { gap: 8px; } .gl .g10 { gap: 10px; } .gl .g12 { gap: 12px; } .gl .g14 { gap: 14px; } .gl .g20 { gap: 20px; }
+.gl .f12 { font-size: 12px; } .gl .f13 { font-size: 13px; } .gl .f14 { font-size: 14px; } .gl .f15 { font-size: 15px; } .gl .f16 { font-size: 16px; } .gl .f17 { font-size: 17px; } .gl .f18 { font-size: 18px; } .gl .f22 { font-size: 22px; }
+.gl .w6 { font-weight: 600; } .gl .w7 { font-weight: 700; } .gl .w8 { font-weight: 800; }
+.gl .lh18 { line-height: 18px; } .gl .lh20 { line-height: 20px; } .gl .lh22 { line-height: 22px; } .gl .lh24 { line-height: 24px; }
+.gl .px16 { padding-right: 16px; padding-left: 16px; } .gl .pt12 { padding-top: 12px; } .gl .pt16 { padding-top: 16px; } .gl .pt20 { padding-top: 20px; }
+.gl .mt4 { margin-top: 4px; } .gl .mt8 { margin-top: 8px; } .gl .mt12 { margin-top: 12px; } .gl .mt16 { margin-top: 16px; } .gl .mt20 { margin-top: 20px; } .gl .mt24 { margin-top: 24px; }
+.gl .c-sub { color: var(--sub); }
+.gl .bg-white { background: #fff; } .gl .bg-wash { background: var(--wash); } .gl .bg-yellow { background: #ffe14a; } .gl .bg-yellowL { background: #fff6c9; } .gl .bg-pink { background: #f9afcb; } .gl .bg-pinkL { background: #fde4ed; } .gl .bg-sky { background: #a9ddf7; } .gl .bg-skyL { background: #e3f4fd; } .gl .bg-mint { background: #a0e4c3; } .gl .bg-mintL { background: #e0f6eb; } .gl .bg-lilac { background: #cbbdf6; } .gl .bg-lilacL { background: #eeeafd; } .gl .bg-orange { background: #ffc28c; } .gl .bg-gray { background: #d5dae3; }
+.gl .gl-cols { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); }
+
+body.rd-app .gl .btn.btn { min-width: 0; min-height: 0; margin: 0; }
+body.rd-app .gl .btn.btn:not([class*="bg-"], [style*="background"]) { background: none; }
+.gl .btn.abs { position: absolute; }
+.gl .btn.col { flex-direction: column; }
+.gl .btn.b { border: 1.5px solid var(--ink); }
+.gl button.btn { cursor: pointer; }
+.gl .btn:focus-visible { z-index: 30; outline: 3px solid #1763bf; outline-offset: 2px; }
+.gl .btn:disabled { cursor: default; opacity: .45; }
+.gl .gl-main { gap: 8px; height: 52px; padding: 0 14px; border: 1.5px solid var(--ink); border-radius: 12px; font-size: 16px; font-weight: 700; white-space: nowrap; }
+@media (max-width: 359px) { .gl .gl-main { gap: 6px; padding: 0 6px; font-size: 14px; } }
+.gl.gl .gl-main.is-yellow { background: #ffe14a !important; box-shadow: 0 3px 0 var(--ink); }
+.gl .gl-main.is-white { background: #fff; }
+.gl .gl-main.is-yellow:active { box-shadow: 0 1px 0 var(--ink); transform: translateY(2px); }
+.gl .gl-main > span { overflow: hidden; text-overflow: ellipsis; }
+
+/* Title and the three views */
+.gl .gl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 10px; }
+body.rd-app .gl .gl-head h1.gl-title { overflow: visible; color: var(--ink); font-family: var(--disp); font-size: 26px !important; font-weight: 400; line-height: 34px; letter-spacing: .005em; white-space: nowrap; -webkit-text-stroke: .014em currentColor; }
+.gl .gl-seg { display: flex; padding: 4px; border-radius: 12px; background: var(--wash); }
+.gl .gl-seg .btn { height: 40px; padding: 0 11px; border: 1.5px solid transparent; border-radius: 9px; color: var(--sub); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.gl .gl-seg .btn[aria-selected="true"] { border-color: var(--ink); background: #fff; color: var(--ink); }
+.gl .gl-pick { padding: 4px; border-radius: 14px; background: var(--wash); }
+.gl .gl-pick .btn { height: 44px; padding: 0 13px 0 10px; border: 1.5px solid transparent; border-radius: 10px; color: var(--sub); }
+.gl .gl-pick .btn[aria-selected="true"] { border-color: var(--ink); background: #fff; color: var(--ink); }
+.gl .gl-frame { overflow: hidden; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); }
+body.rd-app .gl :is(h2, h3).gl-h { overflow: visible; color: var(--ink); font-family: var(--body); font-size: 18px !important; font-weight: 800 !important; line-height: 26px !important; letter-spacing: -.2px; white-space: nowrap; }
+
+/* Timetable */
+.gl-scroll { overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.gl-scroll::-webkit-scrollbar, .gl-swipe-x::-webkit-scrollbar { display: none; }
+.gl-scroll:focus-visible { outline: 3px solid #1763bf; outline-offset: -3px; }
+.gl .gl-swipe-x { overflow-x: auto; scrollbar-width: none; }
+.gl .gl-gut { position: sticky; z-index: 5; left: 0; pointer-events: none; }
+.gl .gl-day { z-index: 2; border: 1.5px solid; border-radius: 12px; }
+.gl .gl-day-title { display: block; max-width: 100%; padding: 0 3px; overflow: hidden; line-height: 17px; letter-spacing: -.4px; text-overflow: ellipsis; white-space: nowrap; }
+.gl .gl-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; letter-spacing: -.5px; text-align: left; word-break: keep-all; overflow-wrap: anywhere; }
+.gl :is(.gl-stop, .gl-loose) { text-align: left; }
+.gl .gl-stop { touch-action: pan-x pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.gl .gl-stop > img, .gl .gl-stop span > img { pointer-events: none; }
+.gl :is(.gl-stop, .gl-ride, .gl-loose):is(.is-current, .is-picked) { z-index: 3; box-shadow: 0 0 0 3px #ffe14a, 0 0 0 4.5px var(--ink); }
+.gl .is-picked { z-index: 9 !important; }
+.gl .gl-ride.is-picked { border-radius: 9px; }
+.gl .gl-rail-chip { width: 26px; height: 26px; border: 1.5px solid var(--ink); border-radius: 50%; background: #fff; }
+.gl .gl-badge { border-radius: 6px; }
+.gl .gl-more { right: 1px; bottom: 1px; padding: 0 3px; border-radius: 6px; background: #fff; font-size: 11px; line-height: 14px; }
+.gl .gl-slot { border: 2px dashed var(--ink); border-radius: 10px; background: #fff !important; }
+.gl .gl-slot.is-night { border-color: #fff; background: rgb(255 255 255 / .1) !important; color: #fff; }
+.gl .gl-slot.is-night svg { color: var(--ink); }
+.gl .gl-now { left: 1px; border-radius: 7px; background: #c92a45; color: #fff; line-height: 22px; letter-spacing: -.3px; }
+.gl .gl-bed { height: 34px; padding: 0 12px; border: 1.5px solid var(--ink); border-radius: 17px; background: #cbbdf6 !important; justify-content: flex-start; }
+.gl .gl-loose { z-index: 2; gap: 4px; height: 22px; padding: 0 5px; border: 1.5px dashed var(--sub); border-radius: 7px; background: #fff !important; font-size: 12px; font-weight: 700; letter-spacing: -.4px; line-height: 18px; }
+.gl-credit { color: var(--tk-sub, #56607a); font-size: 12px; }
+.gl .gl-credit a { color: inherit; text-decoration: none; }
+
+/* Moving a stop */
+.gl .gl-drop { z-index: 6; border: 2.5px solid #ffe14a; border-radius: 12px; background: rgb(255 225 74 / .16); pointer-events: none; }
+.gl .gl-landing { z-index: 7; border: 2px dashed #ffe14a; border-radius: 9px; background: rgb(255 255 255 / .2); pointer-events: none; }
+.gl .gl-held { z-index: 20; padding: 6px 9px; overflow: hidden; border: 2px solid var(--ink); border-radius: 12px; box-shadow: 5px 7px 0 rgb(0 0 0 / .45); transform: rotate(-4deg); pointer-events: none; text-align: left; }
+.gl-moving, .gl-moving * { cursor: grabbing !important; touch-action: none; }
+.gl .gl-dock { position: sticky; z-index: 40; bottom: var(--tl-nav-dock-height, 0px); padding: 14px 16px 16px; border-top: 1.5px solid var(--ink); background: #fff; }
+.gl .gl-cancel { gap: 8px; width: 100%; height: 52px; border: 2px dashed var(--sub); border-radius: 14px; font-weight: 700; }
+.gl .gl-cancel.is-over { border-color: #c92a45; background: #fde4ed !important; color: #c92a45; }
+.gl .gl-step { width: 44px; height: 44px; border: 1.5px solid var(--ink); border-radius: 12px; background: #fff !important; }
+
+/* Undo stays on screen long enough to read and reach. */
+.gl-undo { position: fixed; z-index: 95; right: 16px; bottom: calc(var(--tl-nav-dock-height, 0px) + 14px); left: calc(var(--tk-side, 0px) + 16px); max-width: 420px; margin: 0 auto; padding: 10px 10px 10px 12px; border: 1.5px solid var(--ink); border-radius: 16px; background: #fff; box-shadow: 0 3px 0 var(--ink); }
+.gl-undo .btn { gap: 6px; height: 44px; padding: 0 14px; border-radius: 12px; background: #fff6c9 !important; font-size: 15px; font-weight: 800; }
+
+/* Page frame. The view runs edge to edge; the plan editor keeps its own. */
+body.rd-app #itineraryPage { width: auto; max-width: none; margin: 0; padding: 0 0 calc(24px + var(--tl-nav-dock-height, 0px)); }
+.gl .g3 { gap: 3px; }
+.gl .f11 { font-size: 11px; }
+.gl .gl-seg.is-wide { padding: 4px; }
+.gl .gl-seg.is-wide .btn { height: 44px; padding: 0 4px; font-size: 15px; }
+.gl .btn.gl-main:not(.is-yellow) { background: #fff !important; }
+.gl .gl-memo { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--sub); font-size: 15px; line-height: 22px; white-space: pre-line; overflow-wrap: anywhere; }
+body.rd-app .gl h2.gl-h.is-small { margin-bottom: 10px; font-size: 16px !important; line-height: 24px !important; }
+body.rd-app .gl h2.gl-h.is-big { font-family: var(--disp); font-size: 27px !important; font-weight: 400 !important; line-height: 34px !important; letter-spacing: .005em; -webkit-text-stroke: .014em currentColor; }
+body.rd-app .gl h2.gl-h.cut { overflow: hidden; text-overflow: ellipsis; }
+
+/* Details of a stop: a sheet on phones, a card beside the stop on a desk */
+body.rd-app .gl .gl-peek-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0; color: var(--ink); font-family: var(--disp); font-size: 25px !important; font-weight: 400; line-height: 31px; letter-spacing: .005em; word-break: keep-all; overflow-wrap: anywhere; -webkit-text-stroke: .014em currentColor; }
+.gl .gl-close { width: 44px; height: 44px; margin: -8px -8px 0 0; }
+.gl .gl-pop { z-index: 25; top: 0; padding: 16px; border-radius: 18px; box-shadow: 0 5px 0 rgb(23 32 58 / .55); }
+.gl .gl-pop::before { position: absolute; top: var(--arrow, 40px); left: -10.5px; width: 19px; height: 19px; border: solid var(--ink); border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 4px; background: #fff; content: ''; transform: rotate(45deg); }
+.gl .gl-pop.is-flipped::before { right: -10.5px; left: auto; transform: rotate(-135deg); }
+body.rd-app .gl .gl-pop .gl-peek-title { font-size: 23px !important; line-height: 28px; }
+
+/* Full pages: swapping days, the large map, saving */
+body.rd-app .gl .gl-page-title { overflow: hidden; margin: 0; color: var(--ink); font-family: var(--disp); font-size: 22px !important; font-weight: 400; line-height: 44px; letter-spacing: .005em; text-overflow: ellipsis; white-space: nowrap; -webkit-text-stroke: .014em currentColor; }
+.gl .gl-back { min-height: 48px; padding: 2px 16px 6px 6px; }
+.gl .gl-back > .btn { width: 44px; height: 44px; }
+body.rd-app .gl-page { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)); overflow: auto; overscroll-behavior: contain; scrollbar-width: none; border: 0; background: #fff; color: var(--tk-ink); }
+body.rd-app .gl-map-page { padding: 0; overflow: hidden; }
+.gl-page > .gl { width: 100%; max-width: 620px; margin: 0 auto; }
+.gl .gl-cal { scrollbar-width: none; }
+.gl.gl :is(.gl-frame, .gl-split) { background: #fff; }
+
+/* Saving has a page of its own on phones, like the other full pages. */
+body.rd-app:has(#itineraryPage:not([hidden]) > #itinerarySummaryView:not([hidden]) > :is(.gl-back, #glPanel:has(> .gl-dock))) { --tl-nav-dock-height: 0px; }
+body.rd-app:has(#itineraryPage:not([hidden]) > #itinerarySummaryView:not([hidden]) > #glPanel > .gl-dock) .tl-bottom-nav { display: none; }
+body.rd-app:has(#itineraryPage:not([hidden]) > #itinerarySummaryView:not([hidden]) > .gl-back) :is(.rd-header, .tl-bottom-nav) { display: none; }
+
+/* Game board */
+.gl .gl-board { overflow: hidden; }
+.gl .gl-tile { touch-action: manipulation; }
+
+/* Routes */
+.gl .gl-map { position: relative; overflow: hidden; background: #fbfaf4; }
+.gl-map-host, .gl-map-host > .gl-map-pins, .gl-map-host > .gl-map-paper { position: absolute; inset: 0; }
+.gl-map-host > .gl-map-street.gl-map-street { position: absolute; inset: 0; opacity: 0; }
+.gl-map-host.is-ready > .gl-map-street.gl-map-street { opacity: 1; }
+.gl-map-host > .gl-map-pins { overflow: hidden; pointer-events: none; }
+.gl-map-host > .gl-map-pins button { pointer-events: auto; }
+.gl-map-host.is-moving .gl-edge { visibility: hidden; }
+.gl-map-host > .gl-map-tools > * { z-index: 12; }
+.gl .gl-map-credit { bottom: 6px; left: 8px; padding: 2px 7px; border-radius: 8px; background: rgb(255 255 255 / .88); color: #4b556b; }
+.gl .gl-map-credit a { color: inherit; text-decoration: none; }
+.gl .gl-cards { display: flex; gap: 10px; padding: 14px 16px 9px; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.gl .gl-cards::-webkit-scrollbar { display: none; }
+.gl .gl-cards > .gl-route-card { flex: 0 0 min(326px, 100%); scroll-snap-align: center; }
+.gl .gl-route-card { min-width: 0; cursor: pointer; }
+.gl-map-page > .gl { display: flex; flex-direction: column; max-width: none; height: 100%; }
+.gl-map-page .gl-map { flex: 1; min-height: 0; border-top: 1.5px solid var(--ink); }
+
+/* Desk: the drawing on the left, the rest of the day on the right */
+.gl .gl-head.is-desk { min-height: 84px; padding: 18px 28px 16px; gap: 12px; }
+.gl .gl-head.is-desk .gl-main { height: 48px; font-size: 15px; }
+.gl .gl-head.is-desk .gl-seg .btn { padding: 0 17px; font-size: 15px; }
+.gl .gl-aside .gl-credit { padding-right: 0; padding-left: 0; }
+.gl .gl-split { display: flex; align-items: stretch; min-height: calc(100vh - 84px); border-top: 1.5px solid var(--ink); }
+.gl .gl-split .gl-frame { border: 0; }
+.gl .gl-board-side { position: relative; overflow: hidden; }
+.gl .gl-aside { flex: 1 1 0; min-width: 0; padding: 24px 24px 28px 22px; border-left: 1.5px solid var(--ink); background: #fff; }
+.gl .gl-split.is-route > section { height: calc(100vh - 85.5px); min-height: 560px; position: sticky; top: 0; }
+.gl .gl-split.is-route .gl-map { height: 100%; }
+@media (min-width: 1200px) and (min-height: 640px) {
+  body.rd-app #itineraryPage[data-itinerary-view=summary] { padding-bottom: 0; }
+  body.rd-app .page-stage:has(> #itineraryPage[data-itinerary-view=summary]:not([hidden])) { padding-top: 0; }
+}
+@page tl-wide { size: A4 landscape; margin: 0; }
+@media print {
+  #printReport .gl-paper { position: relative; width: 210mm; height: 296.8mm; padding: 0; overflow: hidden; }
+  #printReport .gl-paper.is-wide { page: tl-wide; width: 297mm; height: 209.8mm; }
+  #printReport:has(.is-wide) { width: 297mm; }
+}
+@media (min-width: 1000px) {
+  body.rd-app .gl-page.gl-swap { width: min(1120px, calc(100% - 48px)); height: fit-content; max-height: calc(100dvh - 48px); margin: auto; padding: 22px 26px 26px; border: 1.5px solid var(--tk-ink); border-radius: 26px; }
+  .gl-page.gl-swap > .gl { max-width: none; }
+}

@@ -6,6 +6,7 @@ const { launchBrowser, fixtureToken, blockExternalRequests, startServer, stopSer
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { showList } = require('./helpers/trip-library');
 const fixtures = require('./fixtures/trip-library');
 
 const output = artifactDirectory('entry-splash');
@@ -50,11 +51,13 @@ async function waitForSplashEnd(page) {
 
 async function assertTripSelection(page) {
   await page.waitForFunction(() => activePage === 'start' && document.querySelectorAll('[data-library-trip]').length === 3);
+  await showList(page);
   assert(await page.locator('#tripLibrarySearch').isVisible());
   await page.locator('#tripLibrarySearch').fill('오사카');
   assert.equal(await page.locator('[data-library-trip]').count(), 1);
   await page.locator('#tripLibrarySearchClear').click();
   assert.equal(await page.locator('[data-library-trip]').count(), 3);
+  await page.locator('button[data-library-view="passport"]').click();
 }
 
 async function main() {
@@ -89,16 +92,15 @@ async function main() {
           };
           const overlay = document.querySelector('#entrySplash');
           return { viewport: { width: innerWidth, height: innerHeight }, overlay: rect(overlay), scrollWidth: document.documentElement.scrollWidth,
-            logo: rect(overlay.querySelector('.entry-splash-logo')), passports: [...overlay.querySelectorAll('.entry-splash-passport')].map(rect),
+            logo: rect(overlay.querySelector('.entry-splash-logo')), art: rect(overlay.querySelector('.entry-splash-art')),
             images: [...overlay.querySelectorAll('img')].map(image => ({ src: image.currentSrc, loaded: image.complete && image.naturalWidth > 0 })) };
         });
         const label = `${viewport.width}x${viewport.height}`;
         assert(bounds.scrollWidth <= viewport.width, `No horizontal page overflow at ${label}`);
-        for (const [name, box] of [['logo', bounds.logo], ...bounds.passports.map((box, index) => [`passport ${index + 1}`, box])]) {
+        for (const [name, box] of [['logo', bounds.logo], ['artwork', bounds.art]]) {
           assert(box.width > 0 && box.height > 0, `${name} has visible dimensions at ${label}`);
           assert(box.left >= -1 && box.right <= viewport.width + 1 && box.top >= -1 && box.bottom <= viewport.height + 1, `${name} stays in the viewport at ${label}: ${JSON.stringify(box)}`);
         }
-        assert(bounds.passports.every(box => bounds.logo.bottom <= box.top || box.bottom <= bounds.logo.top || bounds.logo.right <= box.left || box.right <= bounds.logo.left), `The logo and passport artwork do not overlap at ${label}`);
         assert(bounds.images.length > 0 && bounds.images.every(image => image.loaded && new URL(image.src).origin === origin), 'Splash artwork is loaded from local app assets');
         await page.screenshot({ path: path.join(output, `splash-${label}.png`), fullPage: false });
         releaseBootstrap();
@@ -117,8 +119,10 @@ async function main() {
           })).sort((a, b) => a.id.localeCompare(b.id)));
           const before = await snapshot();
           await page.locator('[data-library-trip="library-jeju"]').click();
-          await page.waitForFunction(() => activePage === 'overview' && state.id === 'library-jeju');
-          await page.locator('.rd-brand-link').click();
+          await page.waitForFunction(() => activePage === 'report' && state.id === 'library-jeju');
+          await page.evaluate(() => window.TripLog.features.redesign.workspace.navigate('overview'));
+          await page.locator('#rdOverviewTripButton').click();
+          await page.getByRole('button', { name: '전체 여행', exact: true }).click();
           await page.waitForFunction(() => activePage === 'start');
           assert.equal(await page.locator('#entrySplash').isVisible(), false, 'In-app return to the collection does not replay the splash');
           assert.deepEqual(await page.evaluate(() => window.__splashEvidence.states), timing.states, 'Navigation leaves the completed entrance lifecycle unchanged');

@@ -7,37 +7,37 @@
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
   }
   function parse(text) {
-    if (text.length > 18000) throw new Error('텍스트는 18,000자 이내로 입력해 주세요.');
+    if (text.length > 18000) throw new Error('텍스트는 18,000자 이내로 입력');
     const source = text.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, '$1');
     let data;
-    try { data = JSON.parse(source); } catch { throw new Error('JSON을 읽지 못했어요. AI가 출력한 { } 전체를 복사해 주세요.'); }
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('한 번에 지출 한 건의 JSON 객체를 붙여넣어 주세요.');
+    try { data = JSON.parse(source); } catch { throw new Error('JSON 읽기 실패. AI가 출력한 { } 전체를 복사'); }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('한 번에 지출 한 건의 JSON 객체를 붙여넣기');
     const unknown = Object.keys(data).filter(key => !fields.includes(key));
-    if (unknown.length) throw new Error(`지원하지 않는 항목: ${unknown.join(', ')}. 제공된 프롬프트의 항목명을 사용해 주세요.`);
+    if (unknown.length) throw new Error(`지원하지 않는 항목: ${unknown.join(', ')}. 제공된 프롬프트의 항목명을 사용`);
     for (const key of fields) {
       if (data[key] == null) continue;
       if (['amount', 'exchangeRate'].includes(key)) {
-        if (typeof data[key] !== 'number' || !Number.isFinite(data[key]) || data[key] <= 0 || data[key] > Number.MAX_SAFE_INTEGER) throw new Error(`${key}: 쉼표 없는 0보다 큰 숫자 또는 null을 입력해 주세요.`);
-      } else if (typeof data[key] !== 'string') throw new Error(`${key}: 문자열 또는 null을 입력해 주세요.`);
+        if (typeof data[key] !== 'number' || !Number.isFinite(data[key]) || data[key] <= 0 || data[key] > Number.MAX_SAFE_INTEGER) throw new Error(`${key}: 쉼표 없는 0보다 큰 숫자 또는 null 입력`);
+      } else if (typeof data[key] !== 'string') throw new Error(`${key}: 문자열 또는 null 입력`);
       else data[key] = data[key].trim();
     }
     for (const key of ['paymentDate', 'expenseDate', 'checkIn', 'checkOut']) {
       if (key === 'expenseDate' && data[key] === '__pretrip__') continue;
-      if (data[key] && !validDate(data[key])) throw new Error(`${key}: 실제 존재하는 YYYY-MM-DD 날짜를 입력해 주세요.`);
+      if (data[key] && !validDate(data[key])) throw new Error(`${key}: 실제 존재하는 YYYY-MM-DD 날짜 입력`);
     }
     for (const [key, choices] of [['currency', ['KRW','JPY','USD','CNY','EUR','GBP','TWD','THB','VND']], ['category', ['식비','관광','교통','쇼핑','기타','숙소']], ['paymentMethod', ['card','cash']]]) {
-      if (data[key] && !choices.includes(data[key])) throw new Error(`${key}: ${choices.join(', ')} 중 하나를 입력해 주세요.`);
+      if (data[key] && !choices.includes(data[key])) throw new Error(`${key}: ${choices.join(', ')} 중 하나 입력`);
     }
-    for (const [key, max] of [['description', 44], ['note', 60], ['payerKey', 100]]) if (data[key]?.length > max) throw new Error(`${key}: ${max}자 이내로 줄여 주세요.`);
-    if (['KRW','JPY','VND'].includes(data.currency) && data.amount != null && !Number.isInteger(data.amount)) throw new Error('KRW·JPY·VND 금액은 정수로 입력해 주세요.');
-    if (data.checkIn && data.checkOut && data.checkOut <= data.checkIn) throw new Error('체크아웃은 체크인 다음 날 이후여야 합니다.');
-    if ((data.checkIn || data.checkOut) && data.category !== '숙소') throw new Error('체크인·체크아웃은 숙소 항목에만 입력할 수 있어요.');
+    for (const [key, max] of [['description', 44], ['note', 60], ['payerKey', 100]]) if (data[key]?.length > max) throw new Error(`${key}: ${max}자 이내로 줄이기`);
+    if (['KRW','JPY','VND'].includes(data.currency) && data.amount != null && !Number.isInteger(data.amount)) throw new Error('KRW·JPY·VND 금액은 정수로 입력');
+    if (data.checkIn && data.checkOut && data.checkOut <= data.checkIn) throw new Error('체크아웃은 체크인 다음 날 이후여야 함');
+    if ((data.checkIn || data.checkOut) && data.category !== '숙소') throw new Error('체크인·체크아웃은 숙소 항목에만 입력할 수 있음');
     const warnings = [];
-    if (!data.category) warnings.push('항목이 없어 기타로 표시했어요. 확인해 주세요.');
-    if (!data.paymentDate) warnings.push('결제일이 비어 있어요. 지출 폼에서 선택해 주세요.');
-    if (!data.payerKey) warnings.push('결제자를 알 수 없어 현재 지출 폼의 결제자를 유지합니다.');
-    if (data.currency && data.currency !== 'KRW' && !data.exchangeRate) warnings.push('환율은 지출 폼의 값을 사용합니다. 저장 전에 확인해 주세요.');
-    if (data.category === '숙소' && (!data.checkIn || !data.checkOut)) warnings.push('지출 폼에서 체크인·체크아웃을 입력해 주세요.');
+    if (!data.category) warnings.push('항목 없음, 기타로 표시');
+    if (!data.paymentDate) warnings.push('결제일이 비어 있음. 지출 폼에서 선택');
+    if (!data.payerKey) warnings.push('결제자를 알 수 없어 현재 지출 폼의 결제자를 유지함');
+    if (data.currency && data.currency !== 'KRW' && !data.exchangeRate) warnings.push('환율은 지출 폼의 값 사용. 저장 전에 확인');
+    if (data.category === '숙소' && (!data.checkIn || !data.checkOut)) warnings.push('지출 폼에서 체크인·체크아웃 입력');
     return { merchant: data.description || '', date: data.paymentDate || '', amount: data.amount ?? null, currency: data.currency || '', category: data.category || '기타', paymentMethod: data.paymentMethod || '', text, warnings, structured: data };
   }
   function prompt(context = {}) {

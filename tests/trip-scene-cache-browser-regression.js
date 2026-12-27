@@ -52,10 +52,8 @@ async function main() {
       }
     };
     const select = async id => {
-      await page.locator('#rdOverviewTripButton').click();
-      await page.locator('#rdTripSearch').fill('');
-      await page.locator(`#rdTripChooser [data-rd-action="trip-select"][data-id="${id}"]`).click();
-      await page.locator('#rdTripChooser').waitFor({ state: 'hidden' });
+      // The switcher shows a picture of every trip, so open the trip directly.
+      await page.evaluate(id => window.TripLog.features.home.tripLibrary.openTrip(id), id);
       await page.waitForFunction(id => state.id === id, id);
     };
     await page.goto(`${origin}/Travel?page=overview&trip=trip-header-suncheon`); await ready();

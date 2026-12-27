@@ -6,12 +6,14 @@
 
 | 작업 | 위치와 책임 |
 | --- | --- |
-| 웹 진입·접속 복구 | `src/entry/`. 앱 로더, 복구 페이지, 설치 매니페스트를 관리합니다. HTML의 인라인 스크립트를 추가하지 않습니다. |
+| 웹 진입·접속 복구 | `Travel.html`의 화면 마운트·폼·대화상자와 `src/entry/app.js`의 스크립트 로드 순서를 확인합니다. 복구 페이지와 설치 매니페스트도 `src/entry/`에 있습니다. HTML의 인라인 스크립트를 추가하지 않습니다. |
 | 기본·기능별 스타일 | `src/styles/`. `base.css`가 기본 스타일을 담당합니다. |
 | 브라우저·설치 아이콘 | `icons/` |
 | 화면·상호작용 | `src/app/features/<기능>/`. 해당 workspace가 화면을 소유합니다. |
-| 공통 UI·포맷·계산 | `src/app/ui/`, `shared/`. 화면 파일에서 공통 규칙을 복제하지 않습니다. |
+| 일정 요약·말판 | `src/app/features/glance/`. `model.js`(시간표 자료), `moves.js`(옮기기·날짜 바꾸기·취소), `route-model.js`(동선)는 화면 없이 검사합니다. 저장은 `workspace.js`의 `commit`이 기존 `saveAndRender`로 처리합니다. |
+| 공통 UI·포맷·계산 | `src/app/ui/`, `src/app/shared/`. 화면 파일에서 공통 규칙을 복제하지 않습니다. |
 | 브라우저·CLI 공통 변경 | `src/app/domain/commands.js`. 저장은 각 adapter/controller가 담당합니다. |
+| 브라우저 저장·동기화 | `src/app/persistence/`, `src/app/sync/`. 기기 저장, 서버 확인, 충돌과 복구를 다룹니다. |
 | 인증·파일·통신·명령 | `cli/lib/`, `cli/adapters/`, `cli/commands/` |
 | 터미널 입력·화면 | `cli/tui/`. 도메인 쓰기는 adapter를 통합니다. |
 | DB·Edge Function | `supabase/migrations/`, `supabase/functions/`. 이전 마이그레이션 이력은 보존합니다. |
@@ -27,17 +29,17 @@
 
 ## 검증 선택
 
-작업 체크아웃에서 `node bin/triplog.js`를 실행합니다. JSON 결과의 종료 코드와 `ok`를 함께 확인합니다.
+작업 체크아웃에서 `node bin/triplog.js`를 실행합니다. JSON 결과의 종료 코드와 `ok`를 함께 확인합니다. `node bin/triplog.js dev test --help`에 현재 `package.json`에서 사용할 수 있는 스위트가 표시됩니다.
 
 | 변경 | 검증 |
 | --- | --- |
 | 소스·모듈·파일 배치·보안 규칙 | `node bin/triplog.js dev test --suite source --json` |
-| CLI·공유 도메인 | `node bin/triplog.js dev test --suite cli --json` |
+| CLI·공유 도메인 | `node bin/triplog.js dev test --suite cli --json`. CLI와 웹의 데이터 계약이 바뀌면 `node tests/cli-browser-regression.js`도 실행합니다. |
 | 동기화·저장·권한 | `node bin/triplog.js dev test --suite sync --json`와 관련 브라우저 검사 |
-| 터미널 | `node bin/triplog.js dev test --suite terminal --json`; 렌더 변경에는 `npm run test:terminal:visual` |
+| 터미널 | `node bin/triplog.js dev test --suite terminal --json`. 렌더 변경에는 `dev test --suite terminal:visual --json` 또는 `npm run test:terminal:visual`을 추가합니다. |
 | 화면 동작 | `node tests/<기능>-browser-regression.js`; 전체는 `dev test --suite browser --json` |
 | Edge 요청 처리 | `node bin/triplog.js dev test --suite edge --json` (CI와 같은 Deno 필요) |
-| 공통 계약·저장소 재구성 | `node bin/triplog.js dev test --suite all --json` 후 전체 브라우저 검사 |
+| 공통 계약·저장소 재구성 | `node bin/triplog.js dev test --suite all --json`으로 `npm test`를 실행한 뒤 `browser` 스위트를 별도로 실행합니다. 서버 요청 처리도 바뀌면 `edge`를 추가합니다. |
 | 빌드·실행 자산 | `node bin/triplog.js dev build --json`. 생성된 `Travel.html`·`sw.js`·공용 모델도 검토합니다. |
 
 ```powershell

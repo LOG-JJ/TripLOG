@@ -226,14 +226,14 @@
     const patches = M.diff(before, M.encode(ranked), { source: M.encode(sourceSnapshot) });
     const explicitDeletes = new Set(deletions.map(p => M.key(p.kind, p.id)));
     if (patches.some(p => p.action === "delete" && ["itinerary", "expense", "packing", "participant", "reservation"].includes(p.kind) && !explicitDeletes.has(M.key(p.kind, p.id)))) {
-      throw new Error("기존 기록을 지우는 저장을 중단했습니다. 삭제할 항목에서 삭제 버튼을 사용해 주세요.");
+      throw new Error("기존 기록을 지우는 저장을 중단함. 삭제할 항목에서 삭제 버튼을 사용");
     }
     return update(localId, old => {
       const record = old || makeRecord(ranked);
-      if (expectedScope && ['accountId','projectId','serverId'].some(key => (record[key] || '') !== (expectedScope[key] || ''))) throw new Error('여행이나 계정이 변경됐어요. 다시 열어 주세요.');
-      if (record.removal) throw new Error("여행 삭제 결과를 먼저 확인해 주세요.");
-      if (record.archivedAt && patches.length) throw new Error("보관된 여행입니다. 복구 기록에서 여행을 다시 열어 주세요.");
-      if (record.role === "viewer" && patches.length && !M.splitOnly(patches)) throw new Error("보기 전용 여행입니다. 분담 외의 항목은 수정할 수 없어요.");
+      if (expectedScope && ['accountId','projectId','serverId'].some(key => (record[key] || '') !== (expectedScope[key] || ''))) throw new Error('여행이나 계정 변경됨. 다시 열기');
+      if (record.removal) throw new Error("여행 삭제 결과를 먼저 확인");
+      if (record.archivedAt && patches.length) throw new Error("보관된 여행. 보관함에서 여행을 다시 열기");
+      if (record.role === "viewer" && patches.length && !M.splitOnly(patches)) throw new Error("보기 전용 여행. 분담 외의 항목은 수정할 수 없음");
       const fresh = M.encode(record.snapshot);
       const merged = M.apply(fresh, patches, { check: true });
       const atomicConflict = patches.length > 1 && merged.conflicts.length > 0;
@@ -385,7 +385,10 @@
       else { const request = store.get(key); request.onsuccess = () => done(request.result?.value || null); }
     });
   }
-  const api = { open, migrate, all, read, update, removeTrip, save, attach, reconcile, receive, acknowledge, enqueue, project, snapshots, draft, drafts, makeRecord, close, cached: id => M.clone(cache.get(id)), subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); } };
+  async function keep(localId, state, source) {
+    return transaction(["meta", "snapshots"], "readwrite", (tx, done) => { backup(tx, { ...(M.clone(cache.get(localId)) || {}), localId, snapshot: M.clone(state) }, source); done(true); });
+  }
+  const api = { open, migrate, keep, all, read, update, removeTrip, save, attach, reconcile, receive, acknowledge, enqueue, project, snapshots, draft, drafts, makeRecord, close, cached: id => M.clone(cache.get(id)), subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); } };
   api.personal = personal;
   root.TripLog?.register("sync.repository", api);
   root.TripLogSyncRepository = api;

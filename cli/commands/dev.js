@@ -2,10 +2,10 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { run, npm, root } = require('../lib/process-runner');
+const { testScripts } = require('../lib/arguments');
 const { fail } = require('../lib/errors');
 const { hash } = require('../lib/files');
 const defaults = require('../../src/app/data/service-config');
-const scripts = { all: 'test', source: 'test:source', sync: 'test:sync', browser: 'test:browser', edge: 'test:edge', maps: 'test:maps', order: 'test:order', print: 'test:print', offline: 'test:offline', cli: 'test:cli', terminal: 'test:terminal' };
 async function doctor() {
   const checks = [{ name: 'node', ok: Number(process.versions.node.split('.')[0]) >= 24, version: process.version }];
   for (const command of ['git', 'deno']) {
@@ -105,8 +105,10 @@ async function execute(action, subaction, options) {
     return { stopped: true };
   }
   let script;
-  if (action === 'test') { script = scripts[options.suite || 'all']; if (!script) fail('USAGE', `suite: ${Object.keys(scripts).join(', ')}`); }
-  else if (action === 'build') script = 'build';
+  if (action === 'test') {
+    script = testScripts.get(options.suite || 'all');
+    if (!script) fail('USAGE', `suite: ${[...testScripts.keys()].join(', ')}`);
+  } else if (action === 'build') script = 'build';
   else if (action === 'artifacts') script = 'artifacts:check';
   else fail('USAGE', 'dev serve/test/build/doctor/artifacts/deploy 중 선택해 주세요.');
   if (options.dryRun) return { dryRun: true, command: ['npm', 'run', script], cwd: root };

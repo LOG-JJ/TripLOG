@@ -558,7 +558,7 @@ function loadSampleData() {
   state.travelCompanion = normalizeTravelCompanion();
   state.packingList = getDefaultPackingList();
   state.selectedItineraryId = state.itineraryItems[0]?.id || "";
-  clearEditMode();
+  window.TripLog.features.expenses.sheet.reset();
   clearItineraryEditMode(false);
   saveAndRender();
 }
@@ -591,7 +591,7 @@ async function resetAll() {
   });
   Object.keys(state).forEach((key) => delete state[key]);
   Object.assign(state, resetState);
-  clearEditMode();
+  window.TripLog.features.expenses.sheet.reset();
   clearItineraryEditMode(false);
   if (!await saveAndRender()) { showToast('새 여행을 저장하지 못했어요. 저장 상태를 확인해 주세요.'); return false; }
   await window.TripLog.persistence.stateStorage.switchTrip(resetState.id);

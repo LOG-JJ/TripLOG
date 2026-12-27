@@ -13,9 +13,9 @@
   const fields = {
     trip: 'tripName country countryCode city travelMode startDate endDate totalBudget currencyCode currencySymbol currencyUnit exchangeBase exchangeRate exchangeRateSource exchangeRateUpdatedAt',
     itinerary: 'date time endTime place location theme themeSubtype memo trans transits duration cost syncExpense lat lon mapQuery coordinateSource coordinateSignature coordinatePrecision coordinateAddress googlePlaceId voucherName voucherCode voucherFile voucherFileName transportReservation',
-    expense: 'date category description amount note mode currency currencySymbol currencyUnit foreignAmount exchangeRate exchangeBase paymentDate paymentMethod payerKey pretripType pretripMemo bookingCode hotelName hotelAddress hotelCheckIn hotelCheckOut flightFrom flightTo flightAirline flightNumber flightDepartDate flightDepartTime flightReturnDate flightReturnDepartTime receipt',
-    packing: 'name checked', companion: 'name individualSpent',
-    reservation: 'type title date endDate time endTime arrivalDate transportKind from to reference location note url ticketUrl guests seats operator serviceNumber linkedItineraryId quotedAmount quotedCurrency payment',
+    expense: 'date category description amount note mode currency currencySymbol currencyUnit foreignAmount exchangeRate exchangeBase paymentDate paymentMethod payerKey pretripType pretripMemo bookingCode hotelName hotelAddress hotelCheckIn hotelCheckOut flightFrom flightTo flightAirline flightNumber flightDepartDate flightDepartTime flightReturnDate flightReturnDepartTime receipt linkedItineraryId',
+    packing: 'name checked owner buy note', companion: 'name individualSpent',
+    reservation: 'type title date endDate time endTime arrivalDate transportKind from to reference location note url ticketUrl guests seats operator serviceNumber linkedItineraryId quotedAmount quotedCurrency payment people ticketCodes returnDate returnTime returnEndTime returnNumber',
     settlement: 'leaderName splitMode itemSplits customShares',
   };
   function problem(message, details) { const e = new Error(message); e.code = 'INVALID_INPUT'; e.exitCode = 2; e.details = details; throw e; }
@@ -75,7 +75,9 @@
   function validateItem(kind, item, trip) {
     for (const [key, value] of Object.entries(item)) if (typeof value === 'string' && value.length > (key === 'voucherFile' ? 2200000 : 100000)) problem(`필드가 너무 깁니다: ${key}`);
     if (kind === 'itinerary') {
-      date(item.date, '일정 날짜'); text(item.place, '장소', 1000);
+      // A saved place waits without a day; anything with a time needs one.
+      if (item.date || item.time || item.endTime) date(item.date, '일정 날짜');
+      text(item.place, '장소', 1000);
       if (item.themeSubtype && !Art.subtype(item)) problem('세부 분류는 선택한 테마에 속하는 유형이어야 합니다.');
       for (const key of ['time', 'endTime']) if (item[key] && Companion.minutes(item[key]) === null) problem('시간은 HH:MM 형식이어야 합니다.');
       if (item.endTime && (!item.time || Companion.endMinutes(item) <= Companion.minutes(item.time))) problem('일정의 종료 시간은 시작 시간보다 늦어야 합니다.');
@@ -95,7 +97,7 @@
       if (item.flightReturnDate && item.flightDepartDate && item.flightReturnDate < item.flightDepartDate) problem('귀국일은 출국일 이후여야 합니다.');
       for (const key of ['flightDepartTime', 'flightReturnDepartTime']) if (item[key] && Companion.minutes(item[key]) === null) problem(`${key}는 HH:MM 형식이어야 합니다.`);
       if (!['domestic', 'overseas'].includes(item.mode)) problem('mode는 domestic 또는 overseas입니다.');
-      if (item.paymentMethod && !['card', 'cash'].includes(item.paymentMethod)) problem('paymentMethod는 card 또는 cash입니다.');
+      if (item.paymentMethod && !['card', 'cash', 'transfer'].includes(item.paymentMethod)) problem('paymentMethod는 card, cash, transfer 중 하나입니다.');
       if (item.payerKey && item.payerKey !== 'leader' && !(trip.companions || []).some(person => `companion:${person.id}` === item.payerKey)) problem('존재하는 결제자를 지정해 주세요.');
       if (item.mode === 'overseas') {
         if (!/^[A-Z]{3}$/.test(item.currency || '')) problem('해외 지출의 통화를 지정해 주세요.');
@@ -108,6 +110,7 @@
       const list = kind === 'packing' ? trip.packingList : trip.companions;
       if (list.some(other => other.id !== item.id && other.name === item.name)) problem('동일한 이름이 이미 있습니다.');
       if (kind === 'packing' && typeof item.checked !== 'boolean') problem('checked는 true 또는 false입니다.');
+      if (kind === 'packing' && item.buy !== undefined && typeof item.buy !== 'boolean') problem('buy는 true 또는 false입니다.');
       if (kind === 'companion') { amount(item.individualSpent || 0, '개인 지출'); if (['나', '방장'].includes(item.name)) problem('대표와 구분되는 이름을 지정해 주세요.'); }
     }
     if (kind === 'reservation') { text(item.title, '예약 이름'); const issue = Companion.validateReservation(item); if (issue) problem(issue); }
@@ -228,7 +231,7 @@
         const linkedId = `manual:${next.id}`;
         if (next.type === 'stay') trip.itineraryItems = Companion.stayItinerary(trip, { ...next, id: linkedId }, item, uuid).itineraryItems;
         else if (item?.type === 'stay') trip.itineraryItems = trip.itineraryItems.map(row => { if (row.linkedReservationId !== linkedId) return row; const copy = { ...row }; delete copy.linkedReservationId; delete copy.reservationStayDate; return copy; });
-        else if (next.type === 'transport' || item?.type === 'transport') trip.itineraryItems = trip.itineraryItems.map(row => row.linkedReservationId === linkedId ? Companion.itineraryForReservation(next, row) : row);
+        else if (next.type === 'transport' || item?.type === 'transport') trip.itineraryItems = Companion.updateManualItinerary(trip.itineraryItems, next);
       }
     }
     if (kind === 'reservation') trip.travelCompanion.reservations = rows;

@@ -13,13 +13,6 @@ const { artifactDirectory } = require('../scripts/helpers/artifact-output');
     const page = await context.newPage();
     await page.goto(origin + '/Travel?page=start');
     await page.waitForFunction(() => document.documentElement.dataset.triplogInitialized === 'true');
-    const flag = await page.evaluate(() => {
-      setNewTripCountryFlag({ flagImage: '/missing-flag.png', flag: '🌐' });
-      const image = document.querySelector('#newTripCountryFlag img');
-      image.dispatchEvent(new Event('error'));
-      return { hidden: image.hidden, fallbackVisible: !image.nextElementSibling.hidden, inlineHandler: image.hasAttribute('onerror') };
-    });
-    assert.deepEqual(flag, { hidden: true, fallbackVisible: true, inlineHandler: false });
     const result = await page.evaluate(async () => {
       const violations = [];
       document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
@@ -43,8 +36,8 @@ const { artifactDirectory } = require('../scripts/helpers/artifact-output');
       finally { api.release(); }
     });
     assert.match(ocr, /12345/, 'Local OCR Worker and WebAssembly remain functional under CSP');
-    fs.writeFileSync(path.join(artifactDirectory('security-browser'), 'results.json'), JSON.stringify({ ...result, flag, ocr }, null, 2));
+    fs.writeFileSync(path.join(artifactDirectory('security-browser'), 'results.json'), JSON.stringify({ ...result, ocr }, null, 2));
     await context.close();
-    console.log('PASS browser security: real CSP blocks script/event injection; local SDK, flag fallback and OCR Worker/WebAssembly remain functional.');
+    console.log('PASS browser security: real CSP blocks script/event injection; local SDK and OCR Worker/WebAssembly remain functional.');
   } finally { await browser.close(); await stopServer(server); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

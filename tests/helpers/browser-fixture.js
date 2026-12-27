@@ -16,7 +16,12 @@ function blockExternalRequests(context, origin) {
 async function startServer(factory) {
   if (!factory && process.env.TRIPLOG_TEST_URL) return { server: null, origin: process.env.TRIPLOG_TEST_URL };
   const server = factory ? factory() : createServer({ pagesRedirects: true });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  // Browsers refuse a few high ports; ask for another when one comes up.
+  const refused = new Set([5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080]);
+  do {
+    if (server.listening) await stopServer(server);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  } while (refused.has(server.address().port));
   return { server, origin: `http://127.0.0.1:${server.address().port}` };
 }
 

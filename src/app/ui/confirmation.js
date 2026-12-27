@@ -3,22 +3,20 @@
 
   // Keep destructive copy together so every entry point describes the same effect.
   const presets = {
-    itinerary: { title: '일정을 삭제할까요?' },
-    'itinerary-linked': { title: '일정을 삭제할까요?', message: '연결된 지출도 함께 삭제돼요.' },
-    expense: { title: '지출을 삭제할까요?' },
-    reservation: { title: '예약을 삭제할까요?', message: '연결된 일정과 지출은 유지돼요.' },
-    trip: { title: '여행을 삭제할까요?', message: '이 기기에 저장된 여행과 관련 기록을 삭제해요.' },
-    'shared-trip': { title: '여행을 삭제할까요?', message: '동행이 남아 있으면 내 목록에서만 삭제돼요.\n마지막 멤버라면 서버의 여행과 관련 기록도 삭제돼요.' },
-    history: { title: '저장 기록을 삭제할까요?', message: '현재 여행은 유지돼요.' },
-    draft: { title: '초안을 삭제할까요?', message: '아직 저장하지 않은 내용이 지워져요.' },
-    packing: { title: '준비물을 삭제할까요?' },
-    'packing-reset': { title: '기본 목록으로 바꿀까요?', message: '추가한 준비물과 체크 상태가 사라져요.', confirmLabel: '초기화', icon: 'arrow-clockwise' },
-    comment: { title: '댓글을 삭제할까요?', message: '동행에게도 삭제돼요.' },
-    companion: { title: '정산 멤버를 삭제할까요?', message: '추가 지출과 분담 설정도 삭제돼요.', icon: 'user-minus' },
-    member: { title: '멤버를 내보낼까요?', message: '여행 접근 권한을 해제해요.\n이미 받은 사본은 남아 있어요.', confirmLabel: '내보내기', icon: 'user-minus' },
-    leave: { title: '공유 여행에서 나갈까요?', message: '미전송 내용과 복구 사본은 기기에 남아요.', confirmLabel: '나가기', icon: 'sign-out' },
-    'map-key': { title: '지도 API 키를 삭제할까요?', subject: 'Google 지도', message: 'Google 좌표 검색이 꺼져요.' },
-    reset: { title: '저장 기록을 초기화할까요?', message: '저장 기록은 모두 삭제돼요.\n기존 여행을 남기고 새 여행을 만들어요.', confirmLabel: '초기화', icon: 'arrow-clockwise' },
+    itinerary: { title: '일정 삭제' },
+    'itinerary-linked': { title: '일정 삭제', message: '연결된 지출도 함께 삭제' },
+    expense: { title: '지출 삭제' },
+    reservation: { title: '예약 삭제', message: '연결된 일정과 지출은 유지' },
+    history: { title: '저장 기록 삭제', message: '현재 여행은 유지' },
+    draft: { title: '초안 삭제', message: '저장하지 않은 내용 삭제' },
+    packing: { title: '준비물 삭제' },
+    'packing-reset': { title: '기본 목록으로 변경', message: '추가한 준비물과 체크 상태 삭제', confirmLabel: '초기화', icon: 'arrow-clockwise' },
+    comment: { title: '댓글 삭제', message: '동행에게도 삭제' },
+    companion: { title: '정산 멤버 삭제', message: '추가 지출과 분담 설정도 삭제', icon: 'user-minus' },
+    member: { title: '멤버 내보내기', message: '여행 접근 권한 해제, 이미 받은 사본은 유지', confirmLabel: '내보내기', icon: 'user-minus' },
+    leave: { title: '여행 나가기', message: '미전송 내용과 복구 사본은 기기에 유지', confirmLabel: '나가기', icon: 'sign-out' },
+    'map-key': { title: '지도 API 키 삭제', subject: 'Google 지도', message: 'Google 좌표 검색 꺼짐' },
+    reset: { title: '저장 기록 초기화', message: '저장 기록 모두 삭제, 기존 여행을 남기고 새 여행 생성', confirmLabel: '초기화', icon: 'arrow-clockwise' },
   };
   let dialog, pending;
 
@@ -29,6 +27,7 @@
       fallbackFocus: () => document.getElementById('rdMenuButton'),
       markup: `<div class="tl-confirm-main"><span class="tl-confirm-symbol" aria-hidden="true"><i id="rdConfirmIcon" class="ph ph-trash"></i></span><div class="tl-confirm-content"><h2 id="rdConfirmTitle"></h2><div id="rdConfirmMessage"><p id="rdConfirmSubject" hidden></p><p id="rdConfirmDescription" hidden></p></div></div></div><div class="tl-confirm-actions"><button type="button" id="rdConfirmCancel">취소</button><button type="button" id="rdConfirmAccept" data-rd-action="confirm-accept">삭제</button></div>`,
       onClose: () => {
+        if (dialog.open) return; // Already asking the next question.
         const resolve = pending; pending = null;
         resolve?.(dialog.returnValue === 'confirm');
       },
@@ -44,10 +43,11 @@
 
   function ask(options = {}) {
     setup();
-    if (pending || dialog.open) return Promise.resolve(false);
+    if (dialog.open) return Promise.resolve(false);
+    if (pending) { const answered = pending; pending = null; answered(dialog.returnValue === 'confirm'); }
     if (typeof options === 'string') options = { message: options };
     const preset = presets[options.kind];
-    const values = { title: '계속할까요?', subject: '', message: '', confirmLabel: preset ? '삭제' : '확인', tone: preset ? 'danger' : 'neutral', ...preset, ...options };
+    const values = { title: '확인', subject: '', message: '', confirmLabel: preset ? '삭제' : '확인', tone: preset ? 'danger' : 'neutral', ...preset, ...options };
     dialog.querySelector('#rdConfirmTitle').textContent = values.title;
     for (const [id, value] of [['rdConfirmSubject', values.subject], ['rdConfirmDescription', values.message]]) {
       const node = dialog.querySelector(`#${id}`);
@@ -72,5 +72,5 @@
     });
   }
 
-  window.TripLog.register('ui.confirmation', { setup, ask });
+  window.TripLog.register('ui.confirmation', { setup, ask, kinds: () => Object.keys(presets) });
 })();

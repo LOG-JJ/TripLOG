@@ -137,8 +137,8 @@ triplog trip restore --trip TRIP_ID
 | 영역 | 명령 | 주요 입력 |
 | --- | --- | --- |
 | 일정 | `itinerary list/show/add/update/remove/move/complete/lock` | `--date`, `--time`, `--end-time`, `--place`, `--location`, `--theme`, `--theme-subtype`, `--memo`, `--trans`, `--duration`, `--cost`, `--sync-expense true` |
-| 지출 | `expense list/show/add/update/remove/summary` | `--date`, `--category`, `--description`, `--amount`, `--payer`, `--payment-method card\|cash` |
-| 준비물 | `packing list/show/add/update/remove/move/check` | `--name`, `--checked true\|false` |
+| 지출 | `expense list/show/add/update/remove/summary` | `--date`, `--category`, `--description`, `--amount`, `--payer`, `--payment-method card\|cash\|transfer` |
+| 준비물 | `packing list/show/add/update/remove/move/check` | `--name`, `--checked true\|false`, `--file`의 `owner`(맡은 사람) `buy`(살 것) `note` |
 | 동행인 | `companion list/show/add/update/remove` | `--name`, `--individual-spent` |
 | 예약 | `reservation list/show/add/update/remove/link` | `--type transport\|stay\|activity\|other`, `--title`, `--date`, `--end-date`, `--reference` |
 
@@ -158,7 +158,7 @@ triplog expense add --trip TRIP_ID --date 2026-11-07 --category 식비 --descrip
 
 예약 목록의 `manual:`은 직접 등록한 예약, `entry:`는 지출에서 파생된 예약, `plan:`은 일정에서 파생된 예약입니다. 직접 등록한 예약은 원래 ID 또는 `manual:ID`로 수정합니다. 파생 예약 수정은 원본 지출·일정 명령을 사용합니다. `reservation link --id entry:EXPENSE_ID`도 지원합니다. 숙소 예약은 숙박 날짜마다 일정을 만들고, 같은 예약을 다시 저장할 때 기존 일정 ID와 날짜별 수정 내용을 보존합니다.
 
-직접 등록한 예약은 JSON 입력으로 `ticketUrl`, `guests`(문자열), `seats`, `operator`, `serviceNumber`, `quotedAmount`(숫자), `quotedCurrency`를 보관합니다. 예약 금액만 입력하면 지출 합계는 바뀌지 않습니다. `payment`는 저장하지 않는 명령 입력이며 다음 형태를 지원합니다.
+직접 등록한 예약은 JSON 입력으로 `ticketUrl`, `guests`(문자열), `seats`, `operator`, `serviceNumber`, `quotedAmount`(숫자), `quotedCurrency`를 보관합니다. 왕복편은 `returnDate`, `returnTime`, `returnEndTime`, `returnNumber`, 사람별 좌석과 코드는 `people`, `ticketCodes`, 이미 있는 일정과의 연결은 `linkedItineraryId`를 사용합니다. 예약 금액만 입력하면 지출 합계는 바뀌지 않습니다. `payment`는 저장하지 않는 명령 입력이며 다음 형태를 지원합니다.
 
 | 입력 | 결과 |
 | --- | --- |
@@ -263,16 +263,20 @@ triplog operation retry --id OPERATION_ID
 ```powershell
 triplog dev doctor
 triplog dev serve --port 18080
+triplog dev test --help
 triplog dev test --suite source
 triplog dev test --suite cli
 triplog dev test --suite sync
 triplog dev test --suite browser
 triplog dev test --suite edge
+triplog dev test --suite terminal:visual
 triplog dev build
 triplog dev artifacts
 ```
 
 `dev serve`는 로컬 미리보기이며 Ctrl+C로 종료합니다. 테스트·빌드는 `package.json`의 기존 명령을 실행하고 종료 코드를 전달합니다. Edge Function 검사는 Deno가 필요합니다. 테스트 출력은 `scripts/helpers/artifact-output.js`와 `TRIPLOG_ARTIFACT_RUN`을 사용합니다.
+
+`dev test --suite <이름>`은 `package.json`의 `test:<이름>` 스크립트를 실행합니다. `all`은 `npm test`에 연결되며 스위트를 생략했을 때의 기본값입니다. 브라우저 전체 검사와 Edge Function 검사는 각각 `browser`, `edge`로 실행합니다. `--dry-run --json`을 붙이면 실행할 명령을 미리 확인할 수 있습니다.
 
 회귀 테스트·fixture·테스트 인증 도구는 `tests/`에 있습니다. 빌드·미리보기·자산 제작 도구는 `scripts/`에 있습니다. `npm run security:check`는 비공개 키 형식·민감한 추적 파일·배포 범위를 검사하며 소스 검사에도 포함됩니다. 네트워크 의존성 감사는 `npm run security:audit`로 실행합니다. 상세 기준은 [개발 구조](development.md)와 [보안 관리](security.md)에 있습니다.
 

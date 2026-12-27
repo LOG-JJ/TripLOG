@@ -29,14 +29,13 @@ async function main() {
     await page.waitForFunction(()=>document.documentElement.dataset.triplogInitialized==='true'&&document.documentElement.dataset.auth==='signed-in');
     await page.waitForFunction(()=>state.itineraryItems.some(i=>i.id==='offline-fixture'));
     assert.equal(await page.evaluate(()=>state.id),id);
-    await page.evaluate(()=>{setActivePage('itinerary');startItineraryEdit(state.itineraryItems.find(i=>i.id==='offline-fixture'));document.querySelector('#itineraryExtraDetails').open=true;});
+    await page.evaluate(()=>{setActivePage('itinerary');startItineraryEdit(state.itineraryItems.find(i=>i.id==='offline-fixture'));});
     await page.locator('#itineraryMemoInput').fill('앱을 닫기 전 작성 중인 초안');
     await page.waitForFunction(async()=>Boolean((await window.TripLog.sync.drafts.list(state.id)).find(row=>row.value.fields.itineraryMemoInput?.value==='앱을 닫기 전 작성 중인 초안')));
     await page.reload();
     await page.waitForFunction(()=>document.documentElement.dataset.triplogInitialized==='true'&&document.documentElement.dataset.auth==='signed-in');
-    await page.evaluate(()=>window.TripLog.sync.statusUi.open());
-    await page.getByRole('button',{name:'복구 기록',exact:true}).click();
-    await page.getByRole('button',{name:'새 일정으로 이어서 작성',exact:true}).click();
+    await page.evaluate(()=>window.TripLog.sync.statusUi.open('recovery'));
+    await page.getByRole('button',{name:'이어서 작성',exact:true}).click();
     assert.equal(await page.locator('#itineraryMemoInput').inputValue(),'앱을 닫기 전 작성 중인 초안');
     assert.deepEqual(errors,[]);
     console.log('PASS PWA: cached shell starts without network, local session and saved itinerary survive, unfinished draft resumes without replacing the original');

@@ -1,23 +1,24 @@
 (() => {
   'use strict';
   const text = value => escapeHtml(String(value ?? ''));
-  const icon = name => `<i class="ph ph-${name}" aria-hidden="true"></i>`;
   const scenes = () => window.TripLog.shared.destinationScenes;
-  function render({ trip, countdown, period, duration, memberCount, expanded = false }) {
-    const scene = scenes().resolve(trip), title = String(trip.tripName || '새로운 여행');
+  // `when` is prepared by the overview: a headline (DAY 2, D-5) with an optional
+  // date, the travel period and nights, and today's sunset when it is known.
+  // `live` marks a trip under way, whose city also shows its weather now.
+  function render({ trip, when, memberCount, layout }) {
+    const K = window.TripLog.ui.kit, scene = scenes().resolve(trip), wide = layout.wide, title = String(trip.tripName || '').trim() || '새로운 여행';
+    const weather = when.live ? window.TripLog.services.weather.chip(trip, wide ? 25 : 22) : '';
     const members = Math.max(0, Math.floor(Number(memberCount) || 0));
-    return window.TripLog.features.overview.card.render({ className: 'rd-trip-hero th-trip-hero', variant: 'hero', label: '여행 정보', attributes: { 'data-destination-id': scene.destinationId, 'data-destination-match': scene.match, 'data-scene': scene.artworkId }, content: `
-      <div class="th-hero-copy">
-        <span class="rd-badge th-countdown">${text(countdown)}</span>
-        <h2><button type="button" class="rd-trip-name th-trip-name" id="rdOverviewTripButton" data-rd-action="trip-choose" aria-haspopup="dialog" aria-controls="rdTripChooser" aria-expanded="${Boolean(expanded)}" aria-label="여행 바꾸기: ${text(title)}" title="${text(title)}"><span>${text(title)}</span>${icon('caret-down')}</button></h2>
-        <div class="th-trip-facts" aria-label="여행 기간과 멤버">
-          <span class="th-trip-dates">${icon('calendar-blank')}<span>${text(period)}</span></span>
-          <span class="th-trip-duration">${icon('bed')}<span>${text(duration)}</span></span>
-          <button type="button" class="rd-team th-trip-members" data-rd-action="invite" aria-label="여행 멤버 ${members}명 보기">${icon('users')}<span>${members}명</span>${icon('caret-right')}</button>
-        </div>
-      </div>
+    return `<section class="th-trip-hero" aria-label="여행 정보" style="--th-tone:${K.C[K.tone(trip)]}" data-destination-id="${text(scene.destinationId)}" data-destination-match="${text(scene.match)}" data-scene="${text(scene.artworkId)}">
       <div class="th-hero-scene" aria-hidden="true"><picture>${scene.mobileSrc ? `<source media="(max-width: 767px)" srcset="${text(scene.mobileSrc)}" data-trip-scene-mobile>` : ''}<img src="${text(scene.src)}" data-trip-scene data-scene-fallback="${text(scene.fallbackSrc)}" data-scene-universal="${text(scene.universalSrc)}" width="800" height="480" alt="" decoding="async"></picture></div>
-    ` });
+      <div class="th-hero-copy">
+        <h1 class="th-countdown${when.plain ? ' is-plain' : ''}" aria-label="${text(when.label)}">${text(when.headline)}${when.date ? `<span>${text(when.date)}</span>` : ''}</h1>
+        <p class="th-full-name">${text(title)}</p>
+        <div class="th-trip-facts" role="img" aria-label="${text(when.periodLabel)}">${K.ic('cal', wide ? 28 : 22, 'yellow')}<span class="th-trip-dates">${text(when.period)}</span>${when.nights ? `<span class="th-trip-duration">${K.ic('moon', wide ? 27 : 21, 'yellow')}${when.nights}</span>` : ''}</div>
+        <button type="button" class="tk-btn rd-team th-trip-members" data-rd-action="invite" aria-label="여행 멤버 ${members}명 보기">${K.faces(members, wide ? 38 : 32)}<span>${members}명</span></button>
+        ${weather || when.sunset ? `<p class="th-sunset">${weather}${when.sunset ? `<span>${K.ic('sunset', wide ? 25 : 22, 'orange')}${wide ? '일몰 ' : '<span class="tk-sr">일몰 </span>'}${text(when.sunset)}</span>` : ''}</p>` : ''}
+      </div>
+    </section>`;
   }
   // Missing artwork must never leave a broken-image icon over the trip controls.
   function fallbackScene(image) {

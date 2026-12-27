@@ -1,0 +1,214 @@
+/* Shared parts of the redesign: colors, display type, buttons, header,
+ * navigation and sheets. Screens that are not redesigned yet pick up the
+ * palette and the frame here and keep their own layout. */
+@font-face { font-family: 'TripLOG Jua'; font-style: normal; font-weight: 400; font-display: swap; src: url('../../vendor/jua-6.0.0/jua-korean-400-normal.woff2') format('woff2'); unicode-range: U+3131-318E, U+AC00-D7A3; }
+@font-face { font-family: 'TripLOG Jua'; font-style: normal; font-weight: 400; font-display: swap; src: url('../../vendor/jua-6.0.0/jua-latin-400-normal.woff2') format('woff2'); unicode-range: U+20-5F, U+61-7E, U+A0, U+201C-201D; }
+
+body.rd-app {
+  --text: #17203a; --muted: #56607a; --line: #17203a;
+  --rd-yellow: #ffe14a; --rd-blue: #a9ddf7; --rd-pink: #f9afcb; --rd-divider: #e2e7ef;
+  --tk-ink: #17203a; --tk-sub: #56607a; --tk-line: #e2e7ef; --tk-edge: #c6cedb; --tk-wash: #f3f6fa; --tk-red: #c92a45; --tk-green: #0c7a50;
+  --tk-yellow: #ffe14a; --tk-yellow-soft: #fff6c9; --tk-night: #1b2547;
+  --tk-font: 'TripLOG Collaboration', 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --tk-display: 'TripLOG Jua', 'TripLOG Collaboration', 'Pretendard', sans-serif;
+  --tk-header: 60px; --tk-side: 0px;
+  --tl-nav-dock-height: calc(78px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Display figures and titles. The hairline stroke is part of the letterform. */
+body.rd-app .tk-num, body.rd-app .tk-word text {
+  font-family: var(--tk-display); font-weight: 400; letter-spacing: .005em; word-spacing: -.08em;
+}
+body.rd-app .tk-num { -webkit-text-stroke: .014em currentColor; }
+.tk-ic, .tk-face, .tk-passport, .tk-word { display: block; flex: none; }
+.tk-face { border-radius: 50%; }
+.tk-tile { display: flex; align-items: center; justify-content: center; flex: none; }
+.tk-faces { display: flex; flex: none; font-style: normal; }
+.tk-faces > i { flex: none; border: 2px solid #fff; border-radius: 50%; }
+.tk-faces > i + i { margin-left: var(--face-lap); }
+.tk-sr { position: absolute !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip-path: inset(50%); white-space: nowrap; }
+
+/* Buttons */
+body.rd-app .tk-btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 0; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--tk-ink);
+  font-family: var(--tk-font); font-size: 16px; font-weight: 700; line-height: 1.45; letter-spacing: -.2px; text-align: left; text-decoration: none; white-space: nowrap;
+}
+body.rd-app .tk-btn:is(:hover, :active) { background-color: transparent; }
+body.rd-app .tk-btn:focus-visible { outline: 3px solid #1763bf; outline-offset: 2px; box-shadow: none; }
+body.rd-app :is(.tk-primary, .tk-white) { height: 52px; padding: 0 16px; border: 1.5px solid var(--tk-ink); border-radius: 12px; }
+body.rd-app .tk-primary { background: var(--tk-yellow); box-shadow: 0 3px 0 var(--tk-ink); }
+body.rd-app .tk-primary:hover { background: #ffe96f; }
+body.rd-app .tk-primary:active { background: var(--tk-yellow); box-shadow: 0 1px 0 var(--tk-ink); transform: translateY(2px); }
+body.rd-app .tk-white { background: #fff; }
+body.rd-app .tk-white:hover { background: var(--tk-wash); }
+body.rd-app .tk-more { gap: 4px; height: 32px; color: var(--tk-sub); font-size: 14px; font-weight: 600; }
+body.rd-app .tk-more:hover { color: var(--tk-ink); }
+body.rd-app .tk-dashed { gap: 10px; width: 100%; height: 54px; border: 2px dashed var(--tk-edge); border-radius: 15px; }
+body.rd-app .tk-dashed:hover { border-color: var(--tk-ink); background: var(--tk-wash); }
+body.rd-app .tk-chip { flex: none; height: 38px; padding: 0 14px; border-radius: 20px; background: var(--tk-wash); font-size: 14px; font-weight: 600; }
+body.rd-app .tk-chip[aria-pressed="true"] { background: var(--tk-ink); color: #fff; }
+.tk-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+body.rd-app #appShell .tk-heading h2 { margin: 0; font-family: var(--tk-font); font-size: 18px; font-weight: 800; line-height: 26px; letter-spacing: -.2px; white-space: nowrap; }
+
+/* The established primary buttons share the new line, corner and shadow. */
+body.rd-app :is(.rd-button.rd-primary, .ex-button.ex-primary, .itinerary-primary, .tt-primary) { border: 1.5px solid var(--tk-ink); border-radius: 12px; box-shadow: 0 3px 0 var(--tk-ink); }
+body.rd-app :is(.rd-button.rd-primary, .ex-button.ex-primary, .itinerary-primary, .tt-primary):hover:not(:disabled) { box-shadow: 0 3px 0 var(--tk-ink); transform: none; }
+
+/* Header: a bar over the page. The trip's passport opens the trip list. */
+body.rd-app .rd-header { display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: var(--tk-header); padding: 8px 10px 0 16px; border: 0; }
+.rd-header .tk-word { display: none; }
+body.rd-app:not([data-page="start"]) .rd-brand-link { display: none; }
+body.rd-app .hd-trip { flex: 1 1 0; justify-content: flex-start; gap: 8px; height: 44px; }
+.hd-trip-copy { min-width: 0; }
+.hd-trip-copy b { display: block; overflow: hidden; font-size: 16px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.hd-trip-copy small { display: none; color: var(--tk-sub); font-size: 13px; font-weight: 500; }
+body.rd-app :is(.hd-search, .hd-settings) { flex: none; width: 44px; height: 44px; border-radius: 12px; }
+body.rd-app .hd-settings .tk-face { width: 32px; height: 32px; }
+.hd-search > span, .hd-settings > :is(span, .tk-ic), .hd-me { display: none; }
+body.rd-app .rd-header-actions { gap: 4px; margin: 0; }
+body.rd-app[data-page="start"] :is(.hd-trip, .rd-fab) { display: none; }
+body.rd-app :is(.hd-library, .tl-library-profile) { display: none; }
+body.rd-app[data-page="start"] .rd-header { justify-content: space-between; }
+
+/* Save state: the cloud alone on phones, with its words in the side column. */
+body.rd-app .rd-header .rd-sync[data-sync-tone] { --sync-fill: #a0e4c3; display: flex; align-items: center; justify-content: center; gap: 8px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; box-shadow: none; color: var(--tk-ink); }
+body.rd-app .rd-header .rd-sync[data-sync-tone="saving"] { --sync-fill: #a9ddf7; }
+body.rd-app .rd-header .rd-sync[data-sync-tone="warning"] { --sync-fill: #ffc28c; }
+body.rd-app .rd-header .rd-sync[data-sync-tone="error"] { --sync-fill: #f9afcb; }
+body.rd-app .rd-header .rd-sync[data-sync-tone="offline"] { --sync-fill: #d5dae3; }
+body.rd-app .rd-header .rd-sync[data-sync-tone] .sync-cloud { flex: none; width: 22px; height: 22px; }
+body.rd-app .rd-header .rd-sync[data-sync-tone] .sync-cloud svg { width: 22px; height: 22px; stroke: none; }
+body.rd-app .rd-header .rd-sync[data-sync-tone] .sync-cloud-outline { background: none; -webkit-mask: none; mask: none; }
+.sync-cloud-outline svg { display: block; }
+body.rd-app .rd-header .rd-sync[data-sync-tone] .sync-badge-icon { top: 8px; left: 6.5px; width: 9px; height: 9px; font-size: 9px; -webkit-text-stroke: .9px currentColor; }
+body.rd-app .rd-header .rd-sync[data-sync-tone] .sync-badge-dot { display: none; }
+
+/* Bottom navigation: ink line icons, the open tab filled yellow. */
+body.rd-app .tl-bottom-nav.tl-bottom-nav { right: 0; left: 0; width: auto; max-width: none; padding-right: max(4px, calc(50% - 476px)); padding-left: max(4px, calc(50% - 476px)); transform: none; }
+body.rd-app .tl-bottom-nav { height: var(--tl-nav-dock-height); padding-top: 2px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--tk-line); }
+body.rd-app .tl-bottom-nav button[data-trip-nav] { grid-template-rows: 26px 17px; gap: 2px; min-height: 0; height: 62px; padding: 0; color: var(--tk-sub); }
+body.rd-app .tl-bottom-nav button[data-trip-nav]::after { display: none; }
+body.rd-app .tl-bottom-nav button[data-trip-nav] > .tl-nav-icon { display: block; width: 26px; height: 26px; background: none; -webkit-mask: none; mask: none; }
+.tl-nav-icon svg { display: block; width: 100%; height: 100%; }
+.tl-nav-icon .nv-face { fill: transparent; }
+body.rd-app .tl-bottom-nav button[data-trip-nav] > span:not(.tl-nav-expand) { font-family: var(--tk-font); }
+body.rd-app .tl-bottom-nav button[data-trip-nav][aria-current="page"] { color: var(--tk-ink); }
+body.rd-app .tl-bottom-nav button[aria-current="page"] .nv-face { fill: var(--tk-yellow); }
+body.rd-app .tl-bottom-nav button[data-trip-nav][aria-current="page"] > span:not(.tl-nav-expand) { font-weight: 800; }
+body.rd-app :is(.rd-page-footer, .itinerary-add-dock) { bottom: var(--tl-nav-dock-height); }
+@media (max-width: 599px) { body.rd-app .ex-mobile-add { bottom: var(--tl-nav-dock-height); } }
+body.rd-app .itinerary-editor-shell { padding-bottom: var(--tl-nav-dock-height); }
+
+/* Quick add floats over the overview; the side column has its own button. */
+body.rd-app .rd-fab { position: fixed; z-index: 84; right: 18px; bottom: calc(var(--tl-nav-dock-height) + 16px); display: none; width: 58px; height: 58px; border: 1.5px solid var(--tk-ink); border-radius: 50%; background: var(--tk-yellow); box-shadow: 0 3px 0 var(--tk-ink); }
+body.rd-app .rd-fab:is(:hover, :active) { background: var(--tk-yellow); }
+.rd-fab > span { display: none; }
+body.rd-app[data-page="overview"] .rd-fab { display: flex; }
+
+/* Sheets rise from the bottom on phones and float near the top on desktops. */
+body.rd-app .tk-sheet { width: 100%; max-width: none; max-height: calc(var(--sheet-view, 100dvh) - 48px); margin: auto 0 var(--sheet-keyboard, 0); padding: 0 20px calc(24px + env(safe-area-inset-bottom, 0px)); overflow: auto; overscroll-behavior: contain; scrollbar-width: none; border: 0; border-top: 1.5px solid var(--tk-ink); border-radius: 24px 24px 0 0; background: #fff; color: var(--tk-ink); font-family: var(--tk-font); font-size: 15px; line-height: 1.45; letter-spacing: -.2px; }
+body.rd-app :is(.tk-sheet, .tk-page)::backdrop { background: rgb(27 37 71 / .72); }
+body.rd-app :is(.tk-sheet, .tk-page)[open] { animation: tk-sheet-in 200ms cubic-bezier(.2, .7, .25, 1); }
+@keyframes tk-sheet-in { from { transform: translateY(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+.tk-grabber { display: flex; align-items: center; justify-content: center; height: 20px; }
+.tk-grabber::before { content: ''; width: 40px; height: 4px; border-radius: 4px; background: #d5dae3; }
+.tk-sheet-head { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px; }
+body.rd-app .tk-sheet-head h1 { flex: 1; margin: 0; color: var(--tk-ink); outline: none; }
+body.rd-app .tk-close { flex: none; width: 44px; height: 44px; margin-right: -10px; border-radius: 12px; }
+@media (min-width: 768px) {
+  body.rd-app .tk-sheet { width: min(848px, calc(100% - 48px)); max-height: calc(var(--sheet-view, 100dvh) - 48px); margin: min(70px, 7.8vh) auto auto; padding: 22px 28px 24px; border: 1.5px solid var(--tk-ink); border-radius: 26px; }
+  .tk-grabber { display: none; }
+  .tk-sheet-head { gap: 12px; margin-bottom: 14px; }
+}
+
+/* Wide screens: header, navigation and quick add share one left column. The
+ * remaining width still holds the 960px page used by the other tabs. */
+@media (min-width: 1200px) and (min-height: 640px) {
+  body.rd-app:not([data-page="start"]) { --tk-side: 236px; --tl-nav-dock-height: 0px; }
+  body.rd-app:not([data-page="start"]) .page-stage { width: auto; margin-left: var(--tk-side); }
+  body.rd-app:not([data-page="start"]):not([data-page="overview"]) .page-stage { padding-top: 24px; }
+  body.rd-app:not([data-page="start"]) .rd-header { position: fixed; z-index: 85; inset: 0 auto 0 0; flex-direction: column; align-items: stretch; gap: 0; width: var(--tk-side); max-width: none; height: auto; margin: 0; padding: 20px; border-right: 1.5px solid var(--tk-ink); background: #fff; }
+  body.rd-app:not([data-page="start"]) .rd-brand-link { display: flex; align-items: center; height: 44px; }
+  body.rd-app:not([data-page="start"]) .rd-header .rd-logo { display: none; }
+  body.rd-app:not([data-page="start"]) .rd-header .tk-word { display: block; }
+  body.rd-app:not([data-page="start"]) .hd-trip { flex: none; gap: 10px; height: 65px; margin-top: 16px; padding: 8px; border-radius: 12px; background: var(--tk-wash); }
+  body.rd-app:not([data-page="start"]) .hd-trip:hover { background: #e9eef5; }
+  .hd-trip .tk-passport { width: 39px; height: 48.8px; }
+  body.rd-app:not([data-page="start"]) .hd-trip-copy { flex: 1; }
+  body.rd-app:not([data-page="start"]) .hd-trip-copy b { font-size: 15px; }
+  body.rd-app:not([data-page="start"]) .hd-trip-copy small { display: block; }
+  body.rd-app:not([data-page="start"]) :is(.hd-search, .hd-settings) { justify-content: flex-start; gap: 12px; width: 100%; padding: 0 12px; font-size: 15px; font-weight: 600; }
+  body.rd-app:not([data-page="start"]) :is(.hd-search, .hd-settings):hover { background: var(--tk-wash); }
+  body.rd-app:not([data-page="start"]) .hd-search { margin-top: auto; }
+  body.rd-app:not([data-page="start"]) :is(.hd-search, .hd-settings) > .tk-ic { display: block; width: 21px; height: 21px; }
+  body.rd-app:not([data-page="start"]) :is(.hd-search, .hd-settings) > .tk-ic path:last-child { stroke: var(--tk-sub); }
+  body.rd-app:not([data-page="start"]) :is(.hd-search, .hd-settings) > span { display: block; }
+  body.rd-app:not([data-page="start"]) .hd-settings > .hd-face { display: none; }
+  body.rd-app:not([data-page="start"]) .hd-settings[aria-current="page"] { border: 1.5px solid var(--tk-ink); background: var(--tk-yellow); font-weight: 800; }
+  body.rd-app:not([data-page="start"]) .rd-header-actions { flex-direction: column-reverse; align-items: stretch; gap: 0; }
+  body.rd-app:not([data-page="start"]) .hd-me { position: absolute; bottom: 20px; left: 20px; display: flex; align-items: flex-start; gap: 10px; width: 140px; height: 42px; padding-left: 12px; pointer-events: none; }
+  body.rd-app:not([data-page="start"]) .hd-me .tk-face { margin-top: 3px; }
+  body.rd-app:not([data-page="start"]) .hd-me b { min-width: 0; overflow: hidden; font-size: 15px; font-weight: 700; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
+  body.rd-app:not([data-page="start"]) .rd-header .rd-sync[data-sync-tone] { justify-content: space-between; align-items: flex-end; flex: none; width: 100%; height: 69px; margin-top: 11px; padding: 0 12px 0 58px; border-top: 1px solid var(--tk-line); border-radius: 0; }
+  body.rd-app:not([data-page="start"]) .rd-header .rd-sync[data-sync-tone]:hover { background: none; transform: none; }
+  body.rd-app:not([data-page="start"]) .rd-header .rd-sync[data-sync-tone] .sync-cloud { order: 2; margin-bottom: 10px; }
+  body.rd-app:not([data-page="start"]) .rd-header .rd-sync[data-sync-tone] .sync-badge-label { position: static; width: auto; height: auto; margin: 0; overflow: hidden; clip: auto; clip-path: none; color: var(--tk-sub); font-size: 13px; font-weight: 600; line-height: 19px; text-overflow: ellipsis; }
+  body.rd-app:not([data-page="start"]) .rd-header .rd-sync[data-sync-tone="saved"] .sync-badge-label { color: var(--tk-green); }
+  body.rd-app:not([data-page="start"]) .rd-header .rd-sync[data-sync-tone="error"] .sync-badge-label { color: var(--tk-red); }
+
+  body.rd-app:not([data-page="start"]) > .app-shell > .rd-nav { z-index: 86; top: 161px; right: auto; bottom: auto; left: 20px; display: flex; flex-direction: column; gap: 4px; width: 196px; max-width: none; height: auto; padding: 0; border: 0; transform: none; background: none; }
+  body.rd-app:not([data-page="start"]) .rd-nav button[data-trip-nav] { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; height: 48px; padding: 0 12px; border: 1.5px solid transparent; border-radius: 12px; color: var(--tk-sub); }
+  body.rd-app:not([data-page="start"]) .rd-nav button[data-trip-nav]::before { display: none; }
+  body.rd-app:not([data-page="start"]) .rd-nav.tl-bottom-nav button[data-trip-nav]:hover:not(:disabled):not([aria-current]) { background: var(--tk-wash); }
+  body.rd-app:not([data-page="start"]) .rd-nav.tl-bottom-nav button[data-trip-nav][aria-current="page"]:not(:disabled) { border-color: var(--tk-ink); background: var(--tk-yellow); }
+  body.rd-app:not([data-page="start"]) .rd-nav button[data-trip-nav] > .tl-nav-icon { flex: none; width: 23px; height: 23px; }
+  body.rd-app:not([data-page="start"]) .rd-nav button[aria-current="page"] .nv-face { fill: #fff; }
+  body.rd-app:not([data-page="start"]) .rd-nav button[data-trip-nav] > span:not(.tl-nav-expand) { height: auto; color: var(--tk-ink); font-size: 16px; line-height: 24px; }
+  body.rd-app:not([data-page="start"]) .rd-fab { z-index: 86; top: 433px; right: auto; bottom: auto; left: 20px; display: flex; width: 196px; height: 48px; border-radius: 12px; background: #fff; box-shadow: none; font-size: 15px; }
+  body.rd-app:not([data-page="start"]) .rd-fab:hover { background: var(--tk-wash); }
+  body.rd-app:not([data-page="start"]) .rd-fab > .tk-ic { width: 20px; height: 20px; }
+  body.rd-app:not([data-page="start"]) .rd-fab > span { display: block; }
+  body.rd-app:not([data-page="start"]) :is(.rd-page-footer, .itinerary-add-dock) { left: calc(50% + var(--tk-side) / 2); }
+}
+
+/* A travel book: pages behind, a cover in the trip's color, its city in print. */
+.tk-book { position: relative; display: block; flex: none; font-style: normal; text-align: left; }
+.tk-book > *, .tk-book-cover > * { position: absolute; }
+.tk-book-shade { background: var(--tk-ink); }
+.tk-book-pages { box-sizing: border-box; border: 1.5px solid var(--tk-ink); }
+.tk-book-cover { top: 0; left: 0; box-sizing: border-box; overflow: hidden; border: 1.5px solid var(--tk-ink); background: var(--book); }
+.tk-book-cover > svg { top: 0; left: 0; }
+.tk-book-cover > .tk-num { white-space: nowrap; }
+.tk-book-art { max-width: none; object-fit: contain; object-position: 100% 100%; }
+.tk-book-fade { right: 0; bottom: 0; left: 0; background: linear-gradient(0deg, var(--book) 40%, color-mix(in srgb, var(--book) 80%, transparent) 60%, color-mix(in srgb, var(--book) 0%, transparent)); }
+.tk-book-date { display: flex; align-items: center; font-family: var(--tk-font); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tk-book-spine { top: 0; bottom: 0; left: 0; box-sizing: border-box; border-right: 1.5px solid var(--tk-ink); background: var(--spine); }
+.tk-book-stitch { top: 6px; bottom: 6px; border-left: 1.5px dashed #fff; }
+.tk-book-name { overflow: hidden; text-overflow: ellipsis; }
+.tk-book-state { z-index: 1; border: 1.5px solid var(--tk-ink); background: var(--tk-yellow); box-shadow: 0 2px 0 var(--tk-ink); white-space: nowrap; transform: rotate(-5deg); }
+
+/* Small shared controls */
+.tk-span, .tk-span > span { display: flex; align-items: center; }
+.tk-span { gap: 9px; font-family: var(--tk-font); font-weight: 800; font-variant-numeric: tabular-nums; -webkit-text-stroke: 0; }
+.tk-span > span { gap: 3px; }
+.tk-check { display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; border: 1.5px solid var(--tk-edge); border-radius: 8px; background: #fff; }
+.tk-check.is-on { border-color: var(--tk-ink); background: var(--tk-yellow); }
+.tk-toggle { display: flex; flex: none; box-sizing: border-box; width: 48px; height: 28px; padding: 2px; border: 1.5px solid var(--tk-edge); border-radius: 14px; background: #fff; }
+.tk-toggle > i { box-sizing: border-box; width: 21px; height: 21px; border: 1.5px solid var(--tk-edge); border-radius: 50%; background: #fff; }
+.tk-toggle.is-on { justify-content: flex-end; border-color: var(--tk-ink); background: var(--tk-yellow); }
+.tk-toggle.is-on > i { border-color: var(--tk-ink); }
+.tk-seg { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--tk-wash); }
+body.rd-app .tk-seg > .tk-btn { flex: 1; height: 42px; border: 1.5px solid transparent; border-radius: 10px; color: var(--tk-sub); font-size: 15px; font-weight: 600; }
+body.rd-app .tk-seg > .tk-btn[aria-pressed="true"] { border-color: var(--tk-ink); background: #fff; color: var(--tk-ink); font-weight: 700; }
+.tk-box { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; height: 50px; padding: 0 14px; border: 1.5px solid transparent; border-radius: 12px; background: var(--tk-wash); color: var(--tk-ink); font-family: var(--tk-font); font-size: 16px; font-weight: 600; line-height: 1.45; }
+.tk-box:focus-within { border-color: var(--tk-ink); background: #fff; }
+body.rd-app .tk-box :is(input, select) { flex: 1; width: 100%; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: none; box-shadow: none; color: var(--tk-ink); font-family: var(--tk-font); font-size: 16px; font-weight: 600; letter-spacing: -.2px; -webkit-appearance: none; appearance: none; }
+body.rd-app .tk-box input::placeholder { color: var(--tk-sub); opacity: 1; font-weight: 500; }
+
+/* The figure links to its source; the padding makes it easy to tap. */
+body.rd-app .tk-weather { display: flex; align-items: center; gap: 6px; width: max-content; margin: -11px -8px; padding: 11px 8px; border-radius: 12px; color: var(--tk-ink); text-decoration: none; font-variant-numeric: tabular-nums; pointer-events: auto; }
+
+@media (prefers-reduced-motion: reduce) { body.rd-app :is(.tk-sheet, .tk-page)[open] { animation: none; } }
+@media print { body.rd-app .rd-fab { display: none !important; } }
+

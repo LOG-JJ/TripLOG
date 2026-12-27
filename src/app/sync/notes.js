@@ -16,9 +16,9 @@
     unmount();
     parent.replaceChildren();
     const Y = window.TripLogY;
-    if (!Y) { parent.textContent = "공동 메모를 불러오지 못했습니다."; return; }
+    if (!Y) { parent.textContent = "공동 메모 불러오기 실패"; return; }
     const label = document.createElement("label"); label.textContent = "여행 공동 메모"; label.htmlFor = "triplogSharedNote";
-    const help = document.createElement("p"); help.textContent = "입력은 기기에 보관한 뒤 자동 공유됩니다. 다른 사람과 같은 문장을 함께 편집할 수 있습니다.";
+    const help = document.createElement("p"); help.textContent = "입력은 기기에 보관한 뒤 자동 공유됨. 다른 사람과 같은 문장을 함께 편집할 수 있음";
     const input = document.createElement("textarea"); input.id = "triplogSharedNote"; input.className = "sync-note-input"; input.maxLength = 100000;
     const message = document.createElement("p"); message.setAttribute("role", "status");
     const colleagues = document.createElement("p"); colleagues.className = "sync-note-presence";
@@ -41,7 +41,7 @@
       ctx.noteGeneration = record.noteGeneration || 0;
       if (ctx.composing) return;
       input.disabled = record.role === "viewer" || Boolean(record.archivedAt) || record.snapshot.collaboration?.privacy?.shareItinerary === false;
-      if (input.disabled) message.textContent = "보기 전용이거나 일정 공유가 꺼져 있습니다.";
+      if (input.disabled) message.textContent = "보기 전용 또는 일정 공유 꺼짐";
       else if (!ctx.saving) message.textContent = controller.status(tripId).label;
       const entities = M.apply(record.base || {}, record.queue.flatMap(q => q.patches)).entities;
       const start = Y.createRelativePositionFromTypeIndex(ctx.text, Math.min(input.selectionStart, ctx.text.length));
@@ -50,7 +50,7 @@
         const update = row.fields?.["p:update"];
         if (row.kind !== "note_update" || row.deleted || row.fields["p:document"] !== "shared-notes" || !update || ctx.seen.get(row.id) === update) continue;
         try { Y.applyUpdate(ctx.doc, decode(update), "remote"); ctx.seen.set(row.id, update); }
-        catch (_) { message.textContent = "메모 변경을 읽지 못했습니다. 저장 상태를 확인해 주세요."; }
+        catch (_) { message.textContent = "메모 변경 읽기 실패. 저장 상태 확인"; }
       }
       if (input.value !== ctx.text.toString()) {
         input.value = ctx.text.toString();
@@ -64,15 +64,15 @@
       if (origin === "remote") return;
       ctx.saving++; controller.localWrite(tripId, 1); message.textContent = "기기에 저장 중…";
       ctx.writes = ctx.writes.then(() => R.update(tripId, record => {
-        if (!record) throw new Error("여행 저장소를 찾지 못했습니다.");
+        if (!record) throw new Error("여행 저장소 못 찾음");
         const pending = record.queue.find(q => !q.request && q.status === "queued" && q.patches.length === 1 && q.patches[0].kind === "note_update" && q.patches[0].fields["p:document"] === "shared-notes");
         if (pending) pending.patches[0].fields["p:update"] = encode(Y.mergeUpdates([decode(pending.patches[0].fields["p:update"]), update]));
         else record.queue.push({ id: M.uuid(), status: "queued", createdAt: Date.now(), dependsOn: record.queue.filter(q => q.patches.some(p => p.kind === "note_update")).map(q => q.id), patches: [{ kind: "note_update", id: M.uuid(), action: "create", before: null, expectedVersion: 0, fields: { "p:document": "shared-notes", "p:update": encode(update) } }] });
         record.localRevision++;
         record.placeholder = false;
         return record;
-      })).then(() => { controller.setLocalFailure(null, tripId); if (current === ctx) message.textContent = "기기에 보관했습니다. 자동 공유 중입니다."; })
-        .catch(error => { controller.setLocalFailure(error, tripId); if (current === ctx) message.textContent = "기기에 저장하지 못했습니다. 입력한 메모를 복사해 보관해 주세요."; })
+      })).then(() => { controller.setLocalFailure(null, tripId); if (current === ctx) message.textContent = "기기에 보관, 자동 공유 중"; })
+        .catch(error => { controller.setLocalFailure(error, tripId); if (current === ctx) message.textContent = "기기 저장 실패. 메모를 복사해 보관"; })
         .finally(() => { ctx.saving--; controller.localWrite(tripId, -1); });
     });
     function updateText() {

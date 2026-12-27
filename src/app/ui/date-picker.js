@@ -96,9 +96,9 @@ function syncCustomDatePicker(input) {
   const selectedDate = parseDate(input.value);
   control.value.textContent = selectedDate ? toInputDate(selectedDate) : "날짜 선택";
   if (selectedDate && document.body.classList.contains('rd-app')) {
-    const short = input.id.startsWith('newTrip') || input.dataset.compactDate === 'true';
+    const short = input.dataset.compactDate === 'true';
     control.value.textContent = `${short ? '' : selectedDate.getFullYear()+'.'}${String(selectedDate.getMonth()+1).padStart(2,'0')}.${String(selectedDate.getDate()).padStart(2,'0')} (${'일월화수목금토'[selectedDate.getDay()]})`;
-    if (input.id === 'startDateInput' || input.id === 'endDateInput') control.value.textContent = input.value.replaceAll('-', '.');
+    if (input.id === 'startDateInput' || input.id === 'endDateInput') control.value.textContent = `${selectedDate.getFullYear() === new Date().getFullYear() ? '' : `${selectedDate.getFullYear()}.`}${selectedDate.getMonth() + 1}.${selectedDate.getDate()} ${'일월화수목금토'[selectedDate.getDay()]}`;
   }
   control.button.disabled = input.disabled;
   control.button.classList.toggle("is-disabled", input.disabled);

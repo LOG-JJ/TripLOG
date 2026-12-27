@@ -64,7 +64,7 @@
     return { ...result,dayDiff,delta };
   }
   function solar(city,date,sunCalc,now=new Date()) {
-    if (!city || !companion.validDate(date)) throw new Error('도시와 날짜를 선택해 주세요.');
+    if (!city || !companion.validDate(date)) throw new Error('도시와 날짜 선택');
     const noon=instant(date,'12:00',city.zone), times=sunCalc.getTimes(noon,city.lat,city.lon);
     const valid=value => value instanceof Date && Number.isFinite(value.getTime());
     if (!valid(times.sunrise) || !valid(times.sunset)) return { polar:sunCalc.getPosition(noon,city.lat,city.lon).altitude > 0 ? '백야' : '극야' };
@@ -85,10 +85,10 @@
   }
   function wifiPayload(ssid,password,security) {
     const bytes=value=>new TextEncoder().encode(value).length;
-    if (!ssid.trim() || bytes(ssid)>32) throw new Error('네트워크 이름은 1~32바이트로 입력해 주세요.');
-    if (!['WPA','WEP','nopass'].includes(security)) throw new Error('보안 방식을 확인해 주세요.');
-    if (security==='WPA' && !((bytes(password)>=8 && bytes(password)<=63) || /^[0-9a-f]{64}$/i.test(password))) throw new Error('WPA 비밀번호는 8~63바이트 또는 64자리 16진수로 입력해 주세요.');
-    if (security==='WEP' && !([5,13].includes(bytes(password)) || /^(?:[0-9a-f]{10}|[0-9a-f]{26})$/i.test(password))) throw new Error('WEP 비밀번호 형식을 확인해 주세요.');
+    if (!ssid.trim() || bytes(ssid)>32) throw new Error('네트워크 이름은 1~32바이트로 입력');
+    if (!['WPA','WEP','nopass'].includes(security)) throw new Error('보안 방식 확인');
+    if (security==='WPA' && !((bytes(password)>=8 && bytes(password)<=63) || /^[0-9a-f]{64}$/i.test(password))) throw new Error('WPA 비밀번호는 8~63바이트 또는 64자리 16진수로 입력');
+    if (security==='WEP' && !([5,13].includes(bytes(password)) || /^(?:[0-9a-f]{10}|[0-9a-f]{26})$/i.test(password))) throw new Error('WEP 비밀번호 형식 확인');
     const escape=value=>value.replace(/[\\;,:\"]/g,'\\$&');
     return `WIFI:T:${security};S:${escape(ssid)};${security==='nopass' ? '' : `P:${escape(password)};`};`;
   }

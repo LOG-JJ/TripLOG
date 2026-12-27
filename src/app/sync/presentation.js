@@ -9,6 +9,12 @@
   const labels = { date: "날짜", time: "시작 시간", endTime: "종료 시간", startDate: "시작일", endDate: "종료일", place: "장소", location: "주소", memo: "메모", description: "내용", amount: "금액", foreignAmount: "외화 금액", currency: "통화", currencyCode: "통화", exchangeRate: "환율", exchangeBase: "환율 기준", cost: "경비", duration: "소요 시간", trans: "이동 수단", transits: "이동 구간", syncExpense: "지출 연결", expenseId: "연결된 지출", paymentDate: "결제일", payerKey: "결제자", paymentMethod: "결제 방법", category: "분류", name: "이름", tripName: "여행 이름", totalBudget: "예산", individualSpent: "개인 지출", checked: "준비 완료", completed: "완료", locked: "잠금", title: "제목", body: "내용", voucherName: "예약 이름", voucherCode: "예약 번호", voucherFile: "첨부파일", voucherFileName: "파일 이름", country: "국가", city: "도시", travelMode: "여행 유형", timeZone: "시간대", splitMode: "분담 방식", leaderName: "기본 결제자", assigneeId: "담당자", value: "분담 내용", lat: "위도", lon: "경도" };
   const groupNames = { schedule: "시간 변경", place: "장소 변경", transit: "이동·경비 변경", voucher: "예약·첨부 변경", money: "금액 변경", payment: "결제 정보 변경", dates: "여행 기간 변경", destination: "여행지 변경", currency: "통화·환율 변경" };
   labels.expenseOrder = '지출 순서';
+  labels.coverColor = '표지 색';
+  // Attached files stay out of what a screen receives; only whether two differ is kept.
+  function redact(fields, tag, other) {
+    const walk = (value, twin) => typeof value === "string" && /^data:/i.test(value) ? `첨부파일:${value === twin ? "mine" : tag}` : Array.isArray(value) ? value.map((row, i) => walk(row, twin?.[i])) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, row]) => [key, walk(row, twin?.[key])])) : value;
+    return walk(fields, other);
+  }
   function count(record) { return (record?.conflicts || []).reduce((n, c) => n + Math.max(1, c.patches?.length || 0), 0); }
   function badge(status, record) {
     const total = count(record);
@@ -82,19 +88,19 @@
       const rows = [];
       for (const field of changed) {
         const value = fields?.[field];
-        if (field === "@position") { rows.push({ label: "배치 순서", value: absent ? "없음" : "변경된 위치" }); continue; }
-        if (field === 'p:itineraryOrder') { rows.push({ label: '배치 순서', value: absent ? '없음' : orderLabel(item, isLocal) }); continue; }
-        if (field === "p:update") { rows.push({ label: "공동 메모", value: absent ? "없음" : text(value, "update") }); continue; }
+        if (field === "@position") { rows.push({ field, label: "배치 순서", value: absent ? "없음" : "변경된 위치" }); continue; }
+        if (field === 'p:itineraryOrder') { rows.push({ field, label: '배치 순서', value: absent ? '없음' : orderLabel(item, isLocal) }); continue; }
+        if (field === "p:update") { rows.push({ field, label: "공동 메모", value: absent ? "없음" : text(value, "update") }); continue; }
         const key = field.slice(2);
         if (field.startsWith("g:")) {
           const keys = new Set([...Object.keys(local?.[field] || {}), ...Object.keys(shared?.[field] || {})]);
-          for (const child of keys) if (labels[child]) rows.push({ label: labels[child], value: text(value?.[child], child) });
-        } else if (labels[key]) rows.push({ label: labels[key], value: text(value, key) });
-        else rows.push({ label: "기타 변경 내용", value: field === "p:document" ? "공동 메모" : text(value, key) });
+          for (const child of keys) if (labels[child]) rows.push({ field, label: labels[child], value: text(value?.[child], child) });
+        } else if (labels[key]) rows.push({ field, label: labels[key], value: text(value, key) });
+        else rows.push({ field, label: "기타 변경 내용", value: field === "p:document" ? "공동 메모" : text(value, key) });
       }
       return { headline: absent && isLocal ? `${names[patch.kind] || "항목"} 삭제` : headline, caption: hasSchedule ? item.place || localItem.place || sharedItem.place || "장소 미정" : item.memo || "", date: item.date || item.startDate, schedule: hasSchedule, endTime: hasSchedule ? item.endTime : null, rows: absent ? [] : rows, absent };
     }
-    return { title: title(patch), kind: names[patch.kind] || "항목", date: date(localItem.date || sharedItem.date || localItem.startDate || sharedItem.startDate), local: side(local, localItem, true), shared: side(shared, sharedItem, false), sharedLabel: conflict.source === "tab" ? "다른 탭의 내용" : "공유된 내용" };
+    return { title: title(patch), kind: names[patch.kind] || "항목", date: date(localItem.date || sharedItem.date || localItem.startDate || sharedItem.startDate), local: side(local, localItem, true), shared: side(shared, sharedItem, false), sharedLabel: conflict.source === "tab" ? "다른 탭의 내용" : "공유된 내용", fields: changed, localFields: redact(local, "mine"), sharedFields: redact(shared, "shared", local) };
   }
-  return { count, badge, comparison, date };
+  return { count, badge, comparison, date, same: (a, b) => M.equal(a ?? null, b ?? null) };
 });

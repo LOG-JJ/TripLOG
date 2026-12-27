@@ -14,7 +14,7 @@ async function main(){
   vm.runInContext(fs.readFileSync('src/app/sync/repository.js','utf8'),runtime);const R=runtime.TripLogSyncRepository;
   await R.update(trip.id,()=>({...R.makeRecord(baseline),role:'viewer'}));
   await R.save(changed,baseline);assert.equal((await R.read(trip.id)).snapshot.settlement.itemSplits['current:meal'].shares.leader,4000);
-  await assert.rejects(R.save(changed,changed,{expectedScope:{accountId:'another-account'}}),/계정이 변경/);
+  await assert.rejects(R.save(changed,changed,{expectedScope:{accountId:'another-account'}}),/계정 변경됨/);
   await assert.rejects(R.save({...changed,tripName:'cannot edit'},changed),/보기 전용/);R.close();
   const db=await createDatabase();
   try{

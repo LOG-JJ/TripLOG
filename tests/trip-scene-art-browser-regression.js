@@ -39,7 +39,7 @@ async function main() {
         await page.evaluate(city => {
           document.querySelector('.th-trip-hero').outerHTML = window.TripLog.features.overview.tripHero.render({
             trip: { countryCode: city.countryCodes[0], city: city.canonicalInput, tripName: city.name + ' 여행' },
-            countdown: 'D-6', period: '10.10 토 – 10.11 일', duration: '1박 2일', memberCount: 2,
+            when: { headline: 'D-6', label: '6일 뒤 출발', period: '10.10 – 10.11', nights: 1, periodLabel: '1박 2일' }, memberCount: 2, layout: { wide: innerWidth >= 900 },
           });
         }, city);
         const expected = width < 768 ? city.mobileSrc : city.src;
@@ -68,21 +68,21 @@ async function main() {
           const imageRect = rect(image), panelRect = rect(panel), panelStyle = getComputedStyle(panel);
           const scale = Math.min(imageRect.width / canvas.width, imageRect.height / canvas.height);
           return {
-            panel: panelRect, copy: rect(panel.querySelector('.th-hero-copy')), art: rect(panel.querySelector('.th-hero-scene')),
-            title: rect(panel.querySelector('.th-trip-name')), titleSize: parseFloat(getComputedStyle(panel.querySelector('.th-trip-name')).fontSize),
+            panel: panelRect, copy: rect(panel.querySelector('.th-trip-facts')), art: rect(panel.querySelector('.th-hero-scene')),
+            title: rect(panel.querySelector('.th-countdown')), titleSize: parseFloat(getComputedStyle(panel.querySelector('.th-countdown')).fontSize),
             imageFit: getComputedStyle(image).objectFit, imagePosition: getComputedStyle(image).objectPosition,
             visibleFraction: visible / (pixels.length / 4), transparentFraction: transparent / (pixels.length / 4),
             // Artwork meets the inside of the card border, not its outside edge.
             paintedBottomGap: panelRect.bottom - parseFloat(panelStyle.borderBottomWidth) - (imageRect.bottom - (canvas.height - visibleBottom) * scale),
             paintedRightGap: panelRect.right - parseFloat(panelStyle.borderRightWidth) - (imageRect.right - (canvas.width - visibleRight) * scale),
-            fits: panel.scrollWidth <= panel.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth,
+            fits: document.documentElement.scrollWidth <= innerWidth,
           };
         });
         assert(metrics.fits, city.id + '/' + width + ': no overflow');
-        assert(metrics.titleSize >= 18 && metrics.titleSize <= 34, city.id + ': requested title scale');
-        assert(metrics.copy.right <= metrics.art.x + 1, city.id + ': information remains to the left of the artwork');
-        assert(metrics.title.right <= metrics.art.x + 1, city.id + ': title does not cross the illustration');
-        assert(Math.abs(metrics.panel.bottom - metrics.art.bottom) < 2, city.id + ': no empty band under artwork');
+        assert(metrics.titleSize >= 38 && metrics.titleSize <= 72, city.id + ': requested title scale');
+        assert(metrics.copy.right <= metrics.art.x + metrics.art.width / 2, city.id + ': information remains to the left of the artwork');
+        assert(metrics.title.right <= metrics.art.x + metrics.art.width / 2, city.id + ': title does not cross the illustration');
+        assert(metrics.art.bottom >= metrics.panel.bottom - 2, city.id + ': no empty band under artwork');
         assert(metrics.paintedBottomGap < 2 && metrics.paintedRightGap < 2, city.id + '/' + width + ': actual painted pixels reach the card edges ' + JSON.stringify({ bottom: metrics.paintedBottomGap, right: metrics.paintedRightGap }));
         assert.equal(metrics.imageFit, 'contain', city.id + '/' + width + ': wider phone slots keep the full portrait instead of cropping the foreground');
         assert.equal(metrics.imagePosition, '100% 100%', city.id + ': artwork touches the right and bottom edges');

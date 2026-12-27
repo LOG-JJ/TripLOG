@@ -24,4 +24,13 @@ assert.throws(()=>T.wifiPayload('가'.repeat(11),'password1','WPA'),/32바이트
 assert.throws(()=>T.wifiPayload('Guest','short','WPA'),/비밀번호/);
 const QR=require('qrcode-generator');QR.stringToBytes=value=>Array.from(new TextEncoder().encode(value));
 const qr=QR(0,'M');qr.addData(T.wifiPayload('한글 카페','password1','WPA'),'Byte');qr.make();assert(qr.getModuleCount()>20);assert.match(qr.createSvgTag(),/<svg/);
+const X=require('../src/app/features/travel-companion/tools-math');
+assert.equal(X.sum('4,200÷3'),1400);assert.equal(X.sum('42÷'),42);assert.equal(['1','.','5','5','7'].reduce(X.type,''),'1.55');
+assert.deepEqual(X.notes(3400,[100,1000,500]),{rows:[[1000,3],[100,4]],rest:0});
+const pay=X.purse(687,[[500,1],[100,4],[50,1],[10,6],[5,1],[1,7]]);assert.equal(pay.exact,true);assert.equal(pay.use.reduce((sum,[value,count])=>sum+value*count,0),687);
+assert.deepEqual([X.purse(30,[[50,1],[20,1]]).paid,X.purse(60,[[50,1],[20,3]]).exact,X.purse(0.3,[[0.2,1],[0.1,1]]).exact],[20,true,true]);
+assert.equal(X.topUp(300,[1000,2000]),1000);assert.equal(X.topUp(0,[1000]),0);
+const air=X.airport(790,{spare:105,ride:155});assert.equal(X.clock(air.leave),'08:50');assert.equal(X.clock(air.rows.at(-1).at),'12:40');assert.equal(X.airport(790,{spare:45}).late,true);
+assert.deepEqual([X.battery('20000mAh').state,X.battery('30000mAh').state,X.battery('200Wh').state,X.battery('우산')],['ok','ask','no',null]);
+assert.deepEqual(X.wifiText('SSID: Cafe Guest\nPassword: abc123'),{ssid:'Cafe Guest',password:'abc123'});
 console.log('PASS tools: date rollover, DST gaps/folds, half-hour offsets, solar/polar dates, destination matching, conversions, Wi-Fi escaping/byte limits and UTF-8 QR.');

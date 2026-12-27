@@ -14,8 +14,14 @@
   const historyKey = 'tripNavigation';
   const easing = [.16, 1, .3, 1];
 
+  // Phosphor names stay for the menu sheet; the dock draws the redesign icons.
+  const dockIcons = { house: 'home', 'calendar-blank': 'cal', 'suitcase-rolling': 'bag', wallet: 'wallet', 'chart-bar': 'chart' };
+  function tabIcon(name) {
+    const shape = window.TripLog.ui.icons.paths[dockIcons[name]];
+    return `<svg class="tk-svg" viewBox="0 0 24 24" fill="none"><path class="nv-face" d="${shape.f}" transform="translate(1.3 1.3)"/><path d="${shape.l}" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
   function buttons() {
-    return tabs.map(([page, name, label]) => `<button type="button" data-trip-nav="${page}"${menus[page] ? ' aria-haspopup="dialog" aria-controls="tripNavigationMenu" aria-expanded="false"' : ''}><i class="tl-nav-icon" style="--tl-nav-icon:url('/src/assets/navigation/${name}.svg')" aria-hidden="true"></i><span>${label}</span>${menus[page] ? `<span class="tl-nav-expand" aria-hidden="true">${icon('caret-up')}</span>` : ''}</button>`).join('');
+    return tabs.map(([page, name, label]) => `<button type="button" data-trip-nav="${page}"${menus[page] ? ' aria-haspopup="dialog" aria-controls="tripNavigationMenu" aria-expanded="false"' : ''}><i class="tl-nav-icon" aria-hidden="true">${tabIcon(name)}</i><span>${label}</span>${menus[page] ? `<span class="tl-nav-expand" aria-hidden="true">${icon('caret-up')}</span>` : ''}</button>`).join('');
   }
   function animate(element, frames, options = {}) {
     const engine = window.TripLogMotion;

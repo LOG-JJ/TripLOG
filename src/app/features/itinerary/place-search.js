@@ -1,93 +1,25 @@
 const placeSearchResultCache = new Map();
 const PLACE_LOOKUP_BUDGET_MS = 2500;
 
-function cancelPlaceLookup() {
-  placeSearchAbortController?.abort();
-  placeSearchAbortController = null;
-  els.placeSearchButton.disabled = false;
-  els.placeSearchButton.removeAttribute('aria-busy');
-}
-
-function handlePlaceInput() {
-  cancelPlaceLookup();
-  const query = els.itineraryPlaceInput.value.trim();
-  selectedPlaceCandidate = null;
-  els.itineraryLocationInput.value = query;
-  clearPlaceSearchTimer();
-  closeManualAddressPanel();
-
-  if (!query) {
-    setPlaceSearchStatus("입력값 그대로 저장하거나 검색 결과를 선택할 수 있습니다.");
-    closePlaceSearchResults();
-    updateMapPreview(buildTripMapFallbackItem());
-    return;
-  }
-
-  setPlaceSearchStatus("수동 입력으로 저장됩니다. 검색 결과를 선택하면 주소가 자동 입력됩니다.");
-  updateMapPreview({ place: query, location: query }, { geocodeMissing: false });
-  closePlaceSearchResults();
-}
-
-function handlePlaceInputKeydown(event) {
-  if (event.key !== "Enter" || event.isComposing) return;
-  if (!els.placeSearchResults.hidden) return;
-  const query = els.itineraryPlaceInput.value.trim();
-  if (!query) return;
-  event.preventDefault();
-  searchPlacesFromInput({ force: true });
-}
-
-async function searchPlacesFromInput({ force = false } = {}) {
-  const query = els.itineraryPlaceInput.value.trim();
-  clearPlaceSearchTimer();
-  if (query.length < 2) {
-    if (force) setPlaceSearchStatus("두 글자 이상 입력하면 장소를 검색할 수 있습니다.", "warning");
-    closePlaceSearchResults();
-    return;
-  }
-  cancelPlaceLookup();
-  const controller = new AbortController();
-  placeSearchAbortController = controller;
-  const googleQuery = appendTripDestinationContext(query);
+// Looks a place up within the time a person waits. An empty list still lets
+// the words themselves be searched on the map.
+async function lookUpPlaces(query, controller) {
   const key = [buildGoogleMapsSearchContext(), query].join('|');
-  // The Google search stays independent of other providers' address candidates.
-  renderPlaceSearchResults([], query, { googleQuery });
-  if (force) previewGoogleMapSearch(query, { revealMap: true });
-  setPlaceSearchStatus(`${getTripMapLabel()}에서 확인할 장소를 준비하고 있어요. 주소 후보도 확인 중입니다.`);
-  els.placeSearchButton.setAttribute('aria-busy', 'true');
-  let timer, timedOut = false;
-  const isCurrent = () => placeSearchAbortController === controller
-    && els.itineraryPlaceInput.value.trim() === query;
+  if (placeSearchResultCache.has(key)) return placeSearchResultCache.get(key);
+  let timer;
   try {
-    const results = placeSearchResultCache.get(key) || await Promise.race([
+    const results = await Promise.race([
       fetchPlaceSearchResults(query, controller),
-      new Promise(resolve => { timer = setTimeout(() => { timedOut = true; resolve([]); controller.abort(); }, PLACE_LOOKUP_BUDGET_MS); }),
+      new Promise(resolve => { timer = setTimeout(() => { resolve([]); controller.abort(); }, PLACE_LOOKUP_BUDGET_MS); }),
     ]);
-    if (!isCurrent()) return;
-    if (timedOut) {
-      setPlaceSearchStatus(`${getTripMapLabel()}에서 위치를 확인해 주세요. 입력한 장소로 바로 저장할 수 있어요.`);
-      return;
-    }
-    if (controller.signal.aborted) return;
     if (results.length) {
       placeSearchResultCache.set(key, results);
       if (placeSearchResultCache.size > 40) placeSearchResultCache.delete(placeSearchResultCache.keys().next().value);
     }
-    renderPlaceSearchResults(results, query, { googleQuery, previewedResultId: buildGoogleCandidateId(googleQuery) });
-    setPlaceSearchStatus(results.some(hasPlaceSearchCoordinates)
-      ? '검색한 지도를 그대로 사용하거나, 주소를 확인하고 다른 후보를 선택하세요.'
-      : `${getTripMapLabel()}에서 위치를 확인한 뒤 장소를 선택해 주세요.`, 'success');
-  } catch (error) {
-    if (isCurrent() && error.name !== 'AbortError') {
-      setPlaceSearchStatus('주소 후보를 불러오지 못했지만, 입력한 장소로 바로 저장할 수 있어요.');
-    }
-  } finally {
-    clearTimeout(timer);
-    if (placeSearchAbortController === controller) {
-      placeSearchAbortController = null;
-      els.placeSearchButton.removeAttribute('aria-busy');
-    }
-  }
+    return results;
+  } catch (_) {
+    return [];
+  } finally { clearTimeout(timer); }
 }
 
 async function fetchPlaceSearchResults(query, controller) {
@@ -348,61 +280,6 @@ function normalizePlaceSearchResult(result) {
   };
 }
 
-function renderPlaceSearchResults(results, query, { previewedResultId = "", googleQuery = "" } = {}) {
-  els.placeSearchResults.replaceChildren();
-
-  const googleMapQuery = googleQuery || buildGoogleMapsSearchQuery(query);
-  const hasCoordinateTextCandidate = results.some((result) => result.source === "coordinate-text");
-  // A matching name does not identify the place shown inside Google's iframe.
-  // Never graft a different provider's coordinates onto this search option.
-  const googleCandidate = hasCoordinateTextCandidate ? null : createGoogleMapSearchCandidate(query, googleMapQuery);
-  const finalResults = hasCoordinateTextCandidate
-    ? results
-    : googleCandidate
-      ? [googleCandidate, ...results]
-      : results;
-
-  finalResults.forEach((result) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "place-search-result";
-    button.dataset.placeId = result.id;
-    button.setAttribute("role", "option");
-    button.setAttribute("aria-selected", String(result.id === previewedResultId));
-    button.classList.toggle("is-previewed", result.id === previewedResultId);
-
-    const sourceLabel = getPlaceSearchSourceLabel(result);
-    const addressEditing = window.TripLog.features.itinerary.editorTools?.isAddressEditing();
-    button.innerHTML = addressEditing ? `<img class="place-result-icon" src="src/assets/noto-emoji/emoji_u1f4cd.svg" alt="" width="24" height="24" aria-hidden="true"><span class="place-result-copy"><strong>${escapeHtml(result.place)}</strong><span>${escapeHtml(result.location)}</span>${sourceLabel ? `<small>${escapeHtml(sourceLabel)}</small>` : ''}</span><span class="place-result-state" aria-hidden="true"><i class="ph ph-circle"></i><i class="ph ph-check-circle"></i></span>` : `
-      <strong>
-        ${sourceLabel ? `<span class="tag" style="--tag-color: var(--accent-sky); margin-right: 6px; border-width: 1.5px; padding: 1px 5px; font-size: 10px; box-shadow: none;">${sourceLabel}</span>` : ""}
-        ${escapeHtml(result.place)}
-      </strong>
-      <span>${escapeHtml(result.location)}${result.source === "google-query-preview" ? " · 검색한 지도 그대로 사용" : ""}</span>
-    `;
-    button.addEventListener("click", () => selectPlaceSearchResult(result));
-    els.placeSearchResults.appendChild(button);
-  });
-
-  els.placeSearchResults.hidden = false;
-  setPlaceSearchStatus(
-    finalResults.length > 0
-      ? "검색 결과가 있습니다. 지도 검색 후보나 정확한 주소 후보를 선택하세요."
-      : "검색 결과가 없습니다. 직접 주소를 입력해주세요.",
-    finalResults.length > 0 ? "success" : "warning",
-  );
-  return finalResults;
-}
-
-function getPlaceSearchSourceLabel(result) {
-  if (result.source === "google-query-preview") return `${getTripMapLabel()} 검색`;
-  if (result.source === "google-places") return "Google";
-  if (result.source === "nominatim-search") return "주소 후보";
-  if (result.source === "coordinate-text") return "좌표";
-  if (result.source === "knowledge-search") return "지식";
-  return "";
-}
-
 function createGoogleMapSearchCandidate(query, googleMapQuery) {
   const cleanQuery = googleMapQuery || buildGoogleMapsSearchQuery(query);
   if (!cleanQuery) return null;
@@ -420,174 +297,11 @@ function hasPlaceSearchCoordinates(result) {
   return isValidLatLng(parseFloat(result?.lat), parseFloat(result?.lon));
 }
 
-function selectPlaceSearchResult(result) {
-  applyPlaceSearchResult(result);
-}
-
-function previewPlaceSearchResult(result, { statusMessage = "", updateStatus = true, revealMap = false } = {}) {
-  selectedPlaceCandidate = result;
-  els.itineraryPlaceInput.value = result.place;
-  els.itineraryLocationInput.value = result.location;
-  closeManualAddressPanel();
-  updateMapPreview(result);
-  markPreviewedPlaceSearchResult(result.id);
-  if (updateStatus) setPlaceSearchStatus(statusMessage || result.location, "success");
-  if (revealMap) revealMapPreview();
-}
-
-function applyPlaceSearchResult(result, { closeResults = true } = {}) {
-  cancelPlaceLookup();
-  previewPlaceSearchResult(result);
-  if (closeResults && !window.TripLog.features.itinerary.editorTools?.isAddressEditing()) closePlaceSearchResults();
-  window.TripLog.features.itinerary.workspace?.syncPlace?.({ selected: true });
-}
-
-function markPreviewedPlaceSearchResult(id) {
-  els.placeSearchResults.querySelectorAll(".place-search-result").forEach((button) => {
-    const isPreviewed = button.dataset.placeId === id;
-    button.classList.toggle("is-previewed", isPreviewed);
-    button.setAttribute("aria-selected", String(isPreviewed));
-  });
-}
-
-function revealMapPreview() {
-  if (window.TripLog.features.itinerary.editorTools?.isAddressEditing()) return;
-  const mapSection = document.querySelector(".map-section-top");
-  if (!mapSection) return;
-
-  const rect = mapSection.getBoundingClientRect();
-  const isMostlyVisible = rect.top >= 80 && rect.bottom <= window.innerHeight - 24;
-  if (isMostlyVisible) return;
-
-  mapSection.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-function previewGoogleMapSearch(query, { revealMap = false } = {}) {
-  const googleQuery = appendTripDestinationContext(query);
-  selectedPlaceCandidate = createGoogleMapSearchCandidate(query, googleQuery);
-  els.itineraryLocationInput.value = query;
-  renderTripMapPreview(selectedPlaceCandidate, googleQuery);
-  window.TripLog.features.itinerary.editorTools?.updateAddressPreview(selectedPlaceCandidate);
-  if (revealMap) revealMapPreview();
-}
-
-function toggleManualAddressPanel() {
-  if (els.manualAddressPanel.hidden) {
-    openManualAddressPanel(els.itineraryLocationInput.value || els.itineraryPlaceInput.value.trim(), { focus: true });
-    return;
-  }
-
-  closeManualAddressPanel();
-}
-
-function openManualAddressPanel(prefill = "", { focus = false } = {}) {
-  const value = (prefill || els.itineraryLocationInput.value || els.itineraryPlaceInput.value.trim()).trim();
-  if (value) els.manualAddressInput.value = value;
-  closePlaceSearchResults();
-  els.manualAddressPanel.hidden = false;
-
-  if (focus) {
-    requestAnimationFrame(() => {
-      els.manualAddressInput.focus();
-      els.manualAddressInput.select();
-    });
-  }
-}
-
-function closeManualAddressPanel() {
-  els.manualAddressPanel.hidden = true;
-}
-
-function handleManualAddressKeydown(event) {
-  if (event.key === "Enter" && !event.isComposing) {
-    event.preventDefault();
-    applyManualAddressInput();
-  }
-
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closeManualAddressPanel();
-    els.itineraryPlaceInput.focus();
-  }
-}
-
-function applyManualAddressInput() {
-  cancelPlaceLookup();
-  const address = els.manualAddressInput.value.trim();
-  const place = els.itineraryPlaceInput.value.trim() || address;
-
-  if (!address) {
-    setPlaceSearchStatus("직접 입력할 주소를 적어주세요.", "warning");
-    els.manualAddressInput.focus();
-    return;
-  }
-
-  if (!els.itineraryPlaceInput.value.trim()) {
-    els.itineraryPlaceInput.value = address;
-  }
-
-  selectedPlaceCandidate = {
-    id: `manual-address:${address}`,
-    place,
-    location: address,
-    source: "manual-address",
-  };
-  els.itineraryLocationInput.value = address;
-  updateMapPreview({ place, location: address });
-  closePlaceSearchResults();
-  closeManualAddressPanel();
-  setPlaceSearchStatus("직접 입력한 주소를 지도와 일정 위치에 반영했습니다.", "success");
-}
-
-function closePlaceSearchResults() {
-  els.placeSearchResults.hidden = true;
-}
-
-function setPlaceSearchStatus(message, tone = "neutral") {
-  els.placeSearchStatus.textContent = message;
-  els.placeSearchStatus.dataset.tone = tone;
-}
-
-function clearPlaceSearchTimer() {
-  if (!placeSearchTimer) return;
-  window.clearTimeout(placeSearchTimer);
-  placeSearchTimer = null;
-}
-
 window.TripLog.register("features.itinerary.placeSearch", {
-  handlePlaceInput,
-  handlePlaceInputKeydown,
-  searchPlacesFromInput,
+  lookUpPlaces,
   fetchPlaceSearchResults,
   createCoordinateTextPlaceCandidate,
-  extractGoogleMapsPlaceName,
-  fetchGooglePlacesPlaceSearchResults,
-  fetchNominatimPlaceSearchResults,
-  fetchKnowledgePlaceSearchResults,
-  fetchWikipediaCoordinateCandidates,
-  normalizeWikipediaCoordinateCandidate,
-  scoreKnowledgeCandidate,
-  fetchReversePlaceLocation,
-  formatReversePlaceAddress,
-  buildKnowledgePlaceLocation,
-  buildPlaceSearchQueries,
-  normalizePlaceSearchResult,
-  renderPlaceSearchResults,
-  getPlaceSearchSourceLabel,
   createGoogleMapSearchCandidate,
   hasPlaceSearchCoordinates,
-  selectPlaceSearchResult,
-  previewPlaceSearchResult,
-  applyPlaceSearchResult,
-  markPreviewedPlaceSearchResult,
-  revealMapPreview,
-  previewGoogleMapSearch,
-  toggleManualAddressPanel,
-  openManualAddressPanel,
-  closeManualAddressPanel,
-  handleManualAddressKeydown,
-  applyManualAddressInput,
-  closePlaceSearchResults,
-  setPlaceSearchStatus,
-  clearPlaceSearchTimer,
+  extractGoogleMapsPlaceName,
 });

@@ -89,16 +89,14 @@
   padding: 0 12px; border: 1px solid #c7dbe8; border-radius: 10px; background: #f3faff;
 }
 .rd-app .control-currency-search > .ph { font-size: 21px; color: #707b8d; }
-.rd-app .control-popover.control-select-currency .control-currency-search input,
-.rd-app #rdExpenseEditor .control-currency-search input {
+.rd-app .control-popover.control-select-currency .control-currency-search input{
   flex: 1; width: 0; min-width: 0; min-height: 44px; height: 44px;
   border: 0; border-radius: 0; padding: 0; margin: 0; box-shadow: none;
   background: transparent; color: var(--control-ink); font-size: 14px; font-weight: 550;
 }
 .rd-app .control-currency-search input::placeholder { color: #627186; opacity: 1; }
 .rd-app .control-currency-search:focus-within { border-color: #3282ba; box-shadow: 0 0 0 2px #d2ecff; }
-.rd-app .control-popover .control-currency-search input:focus-visible,
-.rd-app #rdExpenseEditor .control-currency-search input:focus { outline: none !important; border: 0; box-shadow: none; background: transparent; }
+.rd-app .control-popover .control-currency-search input:focus-visible{ outline: none !important; border: 0; box-shadow: none; background: transparent; }
 .rd-app .control-currency-list { overflow-y: auto; min-height: 0; padding: 0 2px 3px; scrollbar-width: thin; scrollbar-color: #bddbec transparent; overscroll-behavior: contain; }
 .rd-app .control-select-currency .custom-select-option { min-height: 46px; gap: 12px; padding: 6px 10px; }
 .rd-app .control-select-currency .custom-select-option + .custom-select-option { margin-top: 2px; }
@@ -156,8 +154,7 @@
 .rd-app .time-wheel-list:active { cursor: grabbing; }
 .rd-app .control-time-wheel .time-wheel-option { height: var(--time-row); display: flex; align-items: center; justify-content: center; padding: 0; margin: 0; border: 0; background: transparent; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
 .rd-app .control-time-wheel .time-wheel-number { display: inline-block; font-family: inherit; font-size: 14px !important; font-variant-numeric: tabular-nums; font-weight: 650; line-height: 1; color: #707a8b; pointer-events: none; transform-origin: center; }
-.rd-app .control-time-wheel input.time-wheel-input,
-.rd-app #rdExpenseEditor .control-time-wheel input.time-wheel-input {
+.rd-app .control-time-wheel input.time-wheel-input{
   position: absolute; top: calc(var(--time-row) * 2); left: 4px; width: calc(100% - 8px); min-width: 0; height: var(--time-row); min-height: var(--time-row);
   margin: 0; padding: 0; border: 0; border-radius: 5px; background: transparent; box-shadow: none;
   text-align: center; font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums;
@@ -165,8 +162,7 @@
 }
 .rd-app .control-time-wheel .time-wheel-input::selection { background: transparent; color: transparent; }
 .rd-app .control-time-wheel .time-wheel-input:focus-visible { outline: none !important; }
-.rd-app .control-time-wheel .is-editing input.time-wheel-input,
-.rd-app #rdExpenseEditor .control-time-wheel .is-editing input.time-wheel-input { background: var(--control-yellow); color: var(--control-ink); caret-color: var(--control-ink); pointer-events: auto; }
+.rd-app .control-time-wheel .is-editing input.time-wheel-input{ background: var(--control-yellow); color: var(--control-ink); caret-color: var(--control-ink); pointer-events: auto; }
 .rd-app .control-time-wheel .is-editing input.time-wheel-input::selection { background: #bce4ff; color: var(--control-ink); }
 .rd-app .control-time-wheel .time-panel-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 6px 0 0; margin: 0; border: 0; }
 .rd-app .control-time-wheel .time-soft-button { height: 30px; min-height: 30px; min-width: 0; margin: 0; padding: 4px; border: 1.5px solid var(--control-ink); border-radius: 6px; box-shadow: 0 1px 0 var(--control-ink); background: #fff; color: var(--control-ink); font-size: 11px; font-weight: 700; line-height: 1.25; white-space: nowrap; }

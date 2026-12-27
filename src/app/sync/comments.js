@@ -20,20 +20,20 @@
     const list=el('div');list.setAttribute('aria-live','polite');
     form.append(label,target,textLabel,input,submit,ownerLabel,assignee,assign,message);parent.append(form,list);
     const ctx={tripId,form,members:[],busy:false};current=ctx;
-    async function action(fn){if(ctx.busy)return;ctx.busy=true;try{if(await fn()!==false)message.textContent='기기에 보관했습니다. 자동으로 공유합니다.';}catch(error){message.textContent=error.message;}finally{ctx.busy=false;}}
+    async function action(fn){if(ctx.busy)return;ctx.busy=true;try{if(await fn()!==false)message.textContent='기기에 보관, 자동 공유';}catch(error){message.textContent=error.message;}finally{ctx.busy=false;}}
     const option=(value,text)=>{const node=el('option',text);node.value=value;return node;};
     function updateAssignee(record){const item=record.snapshot.itineraryItems?.find(i=>i.id===target.value);if(!ctx.assignmentBase)assignee.value=item?.assigneeId||'';assign.disabled=!item||record.role==='viewer'||Boolean(record.archivedAt);}
     async function render(){
       const record=await R.read(tripId);if(current!==ctx||!record)return;
       const selected=target.value;
-      target.replaceChildren(option('','여행 전체'),...(record.snapshot.itineraryItems||[]).map(i=>option(i.id,`${i.date||''} · ${i.place||'장소 미정'}`)));
+      target.replaceChildren(option('','여행 전체'),...(record.snapshot.itineraryItems||[]).map(i=>option(i.id,`${i.date||''} ${i.place||'장소 미정'}`)));
       if([...target.options].some(o=>o.value===selected))target.value=selected;
       const disabled=record.role==='viewer'||Boolean(record.archivedAt)||record.snapshot.collaboration?.privacy?.shareItinerary===false;
       submit.disabled=input.disabled=disabled;updateAssignee(record);if(disabled)assign.disabled=true;
       const entities=M.apply(record.base||{},record.queue.flatMap(q=>q.patches)).entities;
       list.replaceChildren();
       const rows=Object.values(entities).filter(e=>e.kind==='comment'&&!e.deleted).sort((a,b)=>String(a.fields['p:createdAt']||'~').localeCompare(String(b.fields['p:createdAt']||'~'))||a.id.localeCompare(b.id));
-      if(!rows.length)list.append(el('p','아직 댓글이 없습니다.'));
+      if(!rows.length)list.append(el('p','댓글 없음'));
       for(const row of rows){
         const card=el('section');card.className='sync-conflict';
         const author=row.fields['p:authorId'];const member=ctx.members.find(m=>m.user_id===author);
@@ -46,9 +46,9 @@
             if(!await window.TripLog.ui.confirmation.ask({kind:'comment',subject:row.fields['p:body']})||current!==ctx||state.id!==tripId||C.engine.status().accountId!==accountId)return false;
             const fresh=await R.read(tripId);const entity=M.apply(fresh.base||{},fresh.queue.flatMap(q=>q.patches)).entities[M.key('comment',row.id)];
             if(!entity||entity.deleted)return false;
-            if(fresh.role==='viewer'||fresh.archivedAt||fresh.snapshot.collaboration?.privacy?.shareItinerary===false)throw new Error('댓글을 삭제할 권한이 없어요.');
-            if(entity.fields['p:authorId']&&entity.fields['p:authorId']!==accountId&&fresh.role!=='owner')throw new Error('댓글을 삭제할 권한이 바뀌었어요.');
-            if(entity.fields['p:body']!==row.fields['p:body'])throw new Error('댓글이 변경됐어요. 다시 확인해 주세요.');
+            if(fresh.role==='viewer'||fresh.archivedAt||fresh.snapshot.collaboration?.privacy?.shareItinerary===false)throw new Error('댓글을 삭제할 권한 없음');
+            if(entity.fields['p:authorId']&&entity.fields['p:authorId']!==accountId&&fresh.role!=='owner')throw new Error('댓글을 삭제할 권한 변경됨');
+            if(entity.fields['p:body']!==row.fields['p:body'])throw new Error('댓글 변경됨. 다시 확인');
             await R.enqueue(tripId,[{kind:'comment',id:row.id,action:'delete',before:entity.fields,expectedVersion:entity.version||0}]);
           }));card.append(remove);
         }
@@ -60,7 +60,7 @@
     assignee.addEventListener('focus',()=>{ctx.assignmentBase=R.cached(tripId)?.snapshot;});
     assign.addEventListener('click',()=>action(async()=>{
       const record=await R.read(tripId),before=ctx.assignmentBase||record.snapshot,next=M.clone(before),item=next.itineraryItems.find(i=>i.id===target.value);
-      if(!item)throw new Error('담당자를 지정할 일정을 선택해 주세요.');
+      if(!item)throw new Error('담당자를 지정할 일정 선택');
       item.assigneeId=assignee.value;await R.save(next,before);ctx.assignmentBase=null;
     }));
     ctx.unsubscribe=R.subscribe(id=>{if(id===tripId)render().catch(()=>{});});

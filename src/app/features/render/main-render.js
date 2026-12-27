@@ -1,8 +1,7 @@
 function render({ pageOnly = false } = {}) {
   syncPageVisibility();
   if (!pageOnly) {
-    renderModeControls();
-    renderStorageStatus();
+    syncTripCurrency();
     window.TripLog.features.collaboration.tripCollaboration.renderTripCollaboration();
     window.TripLog.features.settings.themeToggle.renderThemeControls();
     if (!window.TripLog.features.redesign.workspace.isTripEditing()) {
@@ -12,10 +11,6 @@ function render({ pageOnly = false } = {}) {
       syncCustomDatePicker(els.startDateInput);
       syncCustomDatePicker(els.endDateInput);
     }
-    renderDaySelect(getTripDays());
-    syncCustomSelect(els.categorySelect, { rebuild: true });
-    renderExpenseFormMode();
-    renderPretripPurchasePanel();
   }
   if (activePage === 'itinerary') renderItineraryPage();
   window.TripLog.features.redesign.workspace.render({ pageOnly });

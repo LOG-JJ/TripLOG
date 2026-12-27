@@ -29,6 +29,25 @@ fs.writeFileSync(path.join(root, 'vendor/motion-LICENSES.txt'), motionLicenses.j
 // Tiny offline tools are loaded only when sun/QR is opened. Never use a QR web service.
 esbuild.buildSync({ stdin: { contents: 'import sunCalc from "suncalc"; import qrcode from "qrcode-generator"; qrcode.stringToBytes = value => Array.from(new TextEncoder().encode(value)); export {sunCalc,qrcode};', resolveDir: root }, bundle: true, minify: true, format: 'iife', globalName: 'TripLogToolsVendor', outfile: path.join(root, 'vendor/travel-tools.min.js'), legalComments: 'eof' });
 fs.writeFileSync(path.join(root,'vendor/travel-tools-LICENSES.txt'), 'suncalc\n'+fs.readFileSync(path.join(root,'node_modules/suncalc/LICENSE'),'utf8')+'\n\nqrcode-generator\n'+fs.readFileSync(path.join(root,'node_modules/qrcode-generator/dist/qrcode.js'),'utf8').split('var qrcode')[0]);
+// The route map ships the official MapLibre build unchanged and loads it only when a map opens.
+const mapVersion = require('maplibre-gl/package.json').version, mapSource = path.join(root, 'node_modules/maplibre-gl'), mapTarget = path.join(root, `vendor/maplibre-gl-${mapVersion}`);
+fs.mkdirSync(mapTarget, { recursive: true });
+const mapFiles = { 'maplibre-gl.js': 'dist/maplibre-gl.js', 'maplibre-gl.css': 'dist/maplibre-gl.css', LICENSE: 'LICENSE.txt' };
+for (const [target, source] of Object.entries(mapFiles)) fs.copyFileSync(path.join(mapSource, source), path.join(mapTarget, target));
+fs.writeFileSync(path.join(mapTarget, 'SHA256SUMS.txt'), Object.keys(mapFiles).map(file => `${crypto.createHash('sha256').update(fs.readFileSync(path.join(mapTarget, file))).digest('hex')}  ${file}\n`).join(''));
+const mapPackages = new Map();
+(function collect(directory) {
+  const info = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+  for (const name of Object.keys(info.dependencies || {})) {
+    if (mapPackages.has(name) || name.startsWith('@types/')) continue;
+    const nested = path.join(directory, 'node_modules', name), folder = fs.existsSync(nested) ? nested : path.join(root, 'node_modules', name);
+    if (!fs.existsSync(folder)) continue;
+    const license = fs.readdirSync(folder).find(file => /^licen[sc]e(?:[._-]|$)/i.test(file)), own = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+    mapPackages.set(name, `${name} ${own.version} (${own.license || 'see package'})\n${license ? fs.readFileSync(path.join(folder, license), 'utf8') : ''}`);
+    collect(folder);
+  }
+})(mapSource);
+fs.writeFileSync(path.join(mapTarget, 'LICENSES.txt'), [...mapPackages.keys()].sort().map(name => mapPackages.get(name)).join('\n\n---\n\n'));
 // Icon URLs follow the actual artwork so manifest/favicon caches update without
 // another hand-maintained release label when the app image changes.
 const iconFiles = ['favicon-32.png', 'apple-touch-icon.png', ...assets.deploymentFiles().filter(file => /^icons\/[^/]+\.png$/.test(file) && !file.startsWith('icons/apple-touch-icon-'))].sort();

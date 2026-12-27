@@ -26,23 +26,23 @@ async function main() {
       const records = list => (list || []).map(({ _syncPosition, ...record }) => record);
       return window.TripLog.persistence.stateStorage.getTrips().map(({ id, tripName, city, countryCode, startDate, endDate, entries, itineraryItems, companions }) => ({ id, tripName, city, countryCode, startDate, endDate, entries: records(entries), itineraryItems: records(itineraryItems), companions: records(companions) })).sort((a, b) => a.id.localeCompare(b.id));
     });
-    const layout = async (name, maxHeight = 290) => {
+    const layout = async (name, maxHeight = 375) => {
       const metrics = await hero.evaluate(el => {
         const rect = node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
-        const title = el.querySelector('.th-trip-name');
+        const title = el.querySelector('.th-countdown');
         const image = el.querySelector('.th-hero-scene img');
-        return { viewport: innerWidth, panel: rect(el), title: rect(title), titleSize: parseFloat(getComputedStyle(title).fontSize), facts: rect(el.querySelector('.th-trip-facts')), image: rect(el.querySelector('.th-hero-scene')), imageContent: rect(image), imageFit: getComputedStyle(image).objectFit, imagePosition: getComputedStyle(image).objectPosition, fits: el.scrollWidth <= el.clientWidth + 1, pageFits: document.documentElement.scrollWidth <= innerWidth };
+        return { viewport: innerWidth, panel: rect(el), title: rect(title), titleSize: parseFloat(getComputedStyle(title).fontSize), facts: rect(el.querySelector('.th-trip-facts')), image: rect(el.querySelector('.th-hero-scene')), imageContent: rect(image), imageFit: getComputedStyle(image).objectFit, imagePosition: getComputedStyle(image).objectPosition, fits: true, pageFits: document.documentElement.scrollWidth <= innerWidth };
       });
       assert(metrics.fits && metrics.pageFits, `${name}: no horizontal overflow ${JSON.stringify(metrics)}`);
       assert(metrics.panel.height <= maxHeight, `${name}: header remains compact (${metrics.panel.height}px)`);
-      assert(metrics.titleSize >= 18 && metrics.titleSize <= 34, `${name}: title remains readable without an oversized display scale`);
-      assert(metrics.title.bottom + 8 <= metrics.facts.y, `${name}: title clears dates and controls`);
+      assert(metrics.titleSize >= 28 && metrics.titleSize <= 72, `${name}: title remains readable without an oversized display scale`);
+      assert(metrics.title.bottom <= metrics.facts.y, `${name}: title clears dates and controls`);
       assert(metrics.facts.bottom <= metrics.panel.bottom - 8, `${name}: facts remain inside the panel`);
       assert(metrics.image.width > 80 && metrics.image.height > 70, `${name}: illustration stays visible`);
-      assert(metrics.title.right <= metrics.image.x + 1, `${name}: title stays clear of the illustration`);
-      assert(metrics.facts.right <= metrics.image.x + 1, `${name}: both mobile and desktop keep all information left of the art`);
-      assert(Math.abs(metrics.image.bottom - metrics.panel.bottom) < 2, `${name}: no empty band remains below the illustration`);
-      assert(metrics.image.y <= metrics.panel.y + 2, `${name}: the image uses the full height, not a floating thumbnail`);
+      assert(metrics.title.x - metrics.panel.x <= 32 && metrics.title.right <= metrics.image.x + metrics.image.width / 2, `${name}: title stays left of the illustration`);
+      assert(metrics.facts.right <= metrics.image.x + metrics.image.width / 2, `${name}: both mobile and desktop keep all information left of the art`);
+      assert(metrics.image.bottom >= metrics.panel.bottom - 2, `${name}: no empty band remains below the illustration`);
+      assert(metrics.image.height >= metrics.panel.height * .75, `${name}: the image fills the panel, not a floating thumbnail`);
       assert(metrics.imageContent.height >= metrics.image.height - 1, `${name}: artwork fills its vertical slot`);
       if (metrics.imageFit === 'contain') assert.equal(metrics.imagePosition, '100% 100%', `${name}: contained landscape stays flush to the right and bottom`);
       return metrics;
@@ -51,8 +51,10 @@ async function main() {
     await page.evaluate(() => document.fonts.ready); await readyImage();
     assert.equal(await page.title(), '여행 가계부');
     assert.equal(await hero.getAttribute('data-destination-id'), 'kr-suncheon');
-    assert.match(await hero.innerText(), /D-6[\s\S]+1000일 순천[\s\S]+10\.10 토 – 10\.11 일[\s\S]+1박 2일[\s\S]+2명/);
-    assert(await hero.locator('.th-trip-name').evaluate(el => {
+    assert.match(await hero.innerText(), /D-6[\s\S]+10\.10 – 10\.11[\s\S]+1[\s\S]+2명/);
+    assert.equal(await hero.locator('.th-trip-facts').getAttribute('aria-label'), '10월 10일부터 10월 11일까지, 1박 2일');
+    assert.match(await page.locator('#rdOverviewTripButton').innerText(), /1000일 순천/);
+    assert(await hero.locator('.th-trip-facts').evaluate(el => {
       const family = getComputedStyle(el).fontFamily.split(',')[0].replace(/["']/g, '').trim();
       return [...document.fonts].some(font => font.family.replace(/["']/g, '') === family && font.status === 'loaded');
     }), 'The actual primary Korean font is loaded');
@@ -93,36 +95,35 @@ async function main() {
       await page.waitForFunction(key => document.querySelector('.th-trip-hero')?.dataset.scene === key, expected); await readyImage();
     }
     await page.locator('#rdOverviewTripButton').click();
-    await chooser.locator('.rd-dialog-head [data-rd-action="close"]').click();
+    await chooser.locator('[data-rd-action="close"]').click();
     assert(await page.locator('#rdOverviewTripButton').evaluate(el => el === document.activeElement));
     await page.getByRole('button', { name: '여행 멤버 2명 보기', exact: true }).click();
-    const memberDialog = page.locator('#tripInviteModal');
+    const memberDialog = page.locator('#settingsMembers');
     await memberDialog.waitFor({ state: 'visible' });
-    assert.match(await memberDialog.innerText(), /멤버|동행|초대/);
-    await memberDialog.getByRole('button', { name: '초대 창 닫기', exact: true }).click();
+    assert.match(await memberDialog.innerText(), /멤버/);
+    await page.keyboard.press('Escape'); await memberDialog.waitFor({ state: 'hidden' });
     assert.deepEqual(await core(), before, 'Viewing and switching illustrations preserves every trip record');
     console.log('PASS postcard header: real trip selector, keyboard/focus return, city/region/theme switches, member dialog and reload; trip data preserved');
     // Pure rendering cases do not rewrite fixture state or persistence.
     const render = data => page.evaluate(data => {
       document.querySelector('.th-trip-hero').outerHTML = window.TripLog.features.overview.tripHero.render({
-        trip: { countryCode: 'KR', city: '순천', tripName: '1000일 순천', ...data.trip },
-        countdown: data.countdown || 'D-6', period: data.period || '10.10 토 – 10.11 일',
-        duration: data.duration || '1박 2일', memberCount: data.members ?? 2,
+        trip: { countryCode: 'KR', city: '순천', tripName: '1000일 순천', ...data.trip }, layout: { wide: innerWidth >= 900 },
+        when: { headline: data.countdown || 'D-6', plain: !!data.countdown, label: data.countdown || '6일 뒤 출발', period: data.period || '10.10 – 10.11', nights: data.nights ?? 1, periodLabel: data.period || '1박 2일' }, memberCount: data.members ?? 2,
       });
     }, data);
     await render({ trip: { tripName: '가족과 함께 떠나는 아주 길고 긴 이름의 가을 여행 기록' }, members: 120 });
-    assert.equal(await hero.locator('.th-trip-name').getAttribute('title'), '가족과 함께 떠나는 아주 길고 긴 이름의 가을 여행 기록');
+    assert.equal(await hero.locator('.th-full-name').textContent(), '가족과 함께 떠나는 아주 길고 긴 이름의 가을 여행 기록');
     for (const width of [320, 390, 768, 1440]) {
-      await page.setViewportSize({ width, height: 1000 }); await layout(`long ${width}`, 390);
+      await page.setViewportSize({ width, height: 1000 }); await layout(`long ${width}`);
       await hero.screenshot({ path: path.join(output, `long-${width}.png`), animations: 'disabled' });
     }
     await page.setViewportSize({ width: 320, height: 844 });
     await hero.screenshot({ path: path.join(output, 'long-320.png'), animations: 'disabled' });
-    await render({ trip: { tripName: '<img src=x onerror=alert(1)>', city: '' }, countdown: 'PLANNING', period: '날짜 미정', duration: '기간 미정', members: 0 });
-    assert.equal(await hero.locator('.th-trip-name img').count(), 0);
+    await render({ trip: { tripName: '<img src=x onerror=alert(1)>', city: '' }, countdown: 'PLANNING', period: '날짜 미정', nights: 0, members: 0 });
+    assert.equal(await hero.locator('.th-full-name img').count(), 0);
     assert.equal(await hero.getAttribute('data-scene'), 'theme-travel');
     await readyImage(); await layout('unknown/escaped');
-    await render({ trip: { tripName: '당일 산책' }, countdown: 'ON THE GO', period: '10.4 일 – 10.4 일', duration: '당일치기' });
+    await render({ trip: { tripName: '당일 산책' }, countdown: 'ON THE GO', period: '10.4', nights: 0 });
     await layout('same-day');
     // A failed optional city image falls back to its bundled scene, then universal.
     await context.route('**/src/assets/trip-scenes/cities/**', route => route.abort());

@@ -27,10 +27,11 @@
   }
   function itineraryForReservation(row, item = {}) {
     const transport = row.type === 'transport';
-    const result = { ...item, date: row.date, time: row.time || '', endTime: transport && row.source !== 'entry' ? row.endTime || '' : '', place: row.title, location: row.location || '', memo: row.note || '', theme: row.type === 'stay' ? 'lodging' : transport ? 'transport' : 'sightseeing', voucherName: row.title, voucherCode: row.reference || '' };
+    const result = { ...item, date: row.date, time: row.time || '', endTime: row.type !== 'stay' && row.source !== 'entry' ? row.endTime || '' : '', place: row.title, location: row.location || '', memo: row.note || '', theme: row.type === 'stay' ? 'lodging' : transport ? 'transport' : 'sightseeing', voucherName: row.title, voucherCode: row.reference || '' };
     if (transport) result.transportReservation = { kind: row.transportKind || '', from: row.from || '', to: row.to || '', arrivalDate: row.source === 'entry' ? '' : row.arrivalDate || '' };
     else delete result.transportReservation;
-    if (transport && row.source === 'entry') result.reservationJourney = row.returnJourney ? 'return' : 'outbound';
+    if (transport && (row.source === 'entry' || row.returnDate)) result.reservationJourney = row.returnJourney ? 'return' : 'outbound';
+    else if (transport) delete result.reservationJourney;
     if (result.place !== item.place || result.location !== item.location) {
       for (const key of ['lat', 'lon', 'mapQuery', 'coordinateSource', 'coordinateSignature', 'coordinatePrecision', 'coordinateAddress', 'googlePlaceId']) delete result[key];
     }
@@ -213,7 +214,7 @@
     return { tripId: trip.id, date, delay, fallback, sourceSignature: signature(trip, date), changes, errors: [...new Set(errors)] };
   }
   function applyAdjustment(trip, plan) {
-    if (!plan || plan.tripId !== trip.id || plan.sourceSignature !== signature(trip, plan.date)) throw new Error('일정이 바뀌었어요. 미리보기를 다시 열어 주세요.');
+    if (!plan || plan.tripId !== trip.id || plan.sourceSignature !== signature(trip, plan.date)) throw new Error('일정이 바뀌었어요. 미리보기를 다시 열기.');
     if (plan.errors.length || !plan.changes.length) throw new Error(plan.errors[0] || '변경할 시간이 없어요.');
     const changes = new Map(plan.changes.map(change => [change.id, change]));
     const itineraryItems = asList(trip.itineraryItems).map(item => changes.has(item.id) ? { ...item, time: changes.get(item.id).time, endTime: changes.get(item.id).endTime } : item);
@@ -231,7 +232,7 @@
   }
   function reservations(trip) {
     const rows = asList(trip.travelCompanion?.reservations).map(row => {
-      const linked = row.type === 'transport' && asList(trip.itineraryItems).find(item => item.linkedReservationId === `manual:${row.id}` && item.theme === 'transport' && item.transportReservation);
+      const linked = row.type === 'transport' && asList(trip.itineraryItems).find(item => item.linkedReservationId === `manual:${row.id}` && item.reservationJourney !== 'return' && item.theme === 'transport' && item.transportReservation);
       return { ...row, ...(linked ? transportFromItinerary(linked) : {}), id: `manual:${row.id}`, sourceId: row.id, source: 'manual', type: types[row.type] ? row.type : 'other' };
     });
     const linkedExpenses = new Map(rows.filter(row => row.linkedExpenseId).map(row => [row.linkedExpenseId, row]));
@@ -256,28 +257,33 @@
     return rows.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || order[a.type] - order[b.type] || (a.time || '99:99').localeCompare(b.time || '99:99') || a.title.localeCompare(b.title));
   }
   function validateReservation(row) {
-    if (!String(row.title || '').trim()) return '예약 이름을 입력해 주세요.';
-    if (!Object.hasOwn(types, row.type)) return '예약 종류를 선택해 주세요.';
-    if (!validDate(row.date)) return '올바른 예약 일자를 입력해 주세요.';
-    if (row.type === 'stay' && (!validDate(row.endDate) || row.endDate <= row.date)) return '체크아웃은 체크인 다음 날 이후로 선택해 주세요.';
-    if (row.time && minutes(row.time) === null) return '시간을 확인해 주세요.';
+    if (!String(row.title || '').trim()) return '예약 이름 입력';
+    if (!Object.hasOwn(types, row.type)) return '예약 종류 선택';
+    if (!validDate(row.date)) return '올바른 예약 일자 입력';
+    if (row.type === 'stay' && (!validDate(row.endDate) || row.endDate <= row.date)) return '체크아웃은 체크인 다음 날 이후로 선택';
+    if (row.time && minutes(row.time) === null) return '시간 확인';
     if (row.type === 'transport') {
-      if (row.transportKind && !Object.hasOwn(transportKinds, row.transportKind)) return '교통수단을 선택해 주세요.';
-      if (row.arrivalDate && (!validDate(row.arrivalDate) || row.arrivalDate < row.date)) return '도착일은 출발일 이후로 선택해 주세요.';
-      if (row.endTime && minutes(row.endTime) === null) return '도착 시간을 확인해 주세요.';
-      if (row.endTime && !row.time) return '출발 시간을 함께 입력해 주세요.';
-      if (row.endTime && (!row.arrivalDate || row.arrivalDate === row.date) && minutes(row.endTime) <= minutes(row.time)) return '도착 시간이 출발보다 늦어야 해요. 다음 날 도착하면 도착일을 변경해 주세요.';
+      if (row.transportKind && !Object.hasOwn(transportKinds, row.transportKind)) return '교통수단 선택';
+      if (row.arrivalDate && (!validDate(row.arrivalDate) || row.arrivalDate < row.date)) return '도착일은 출발일 이후로 선택';
+      if (row.endTime && minutes(row.endTime) === null) return '도착 시간 확인';
+      if (row.endTime && !row.time) return '출발 시간을 함께 입력';
+      if (row.endTime && (!row.arrivalDate || row.arrivalDate === row.date) && minutes(row.endTime) <= minutes(row.time)) return '도착 시간이 출발보다 늦어야 함. 다음 날 도착하면 도착일 변경';
+      if (row.returnDate && (!validDate(row.returnDate) || row.returnDate < row.date)) return '오는 날은 가는 날 이후로 선택';
+      if ([row.returnTime, row.returnEndTime].some(value => value && minutes(value) === null)) return '오는 편 시간 확인';
     }
-    if ([row.url, row.ticketUrl].some(url => url && !safeUrl(url))) return '예약 링크는 http:// 또는 https:// 주소로 입력해 주세요.';
-    if (row.quotedAmount !== undefined && (!Number.isFinite(row.quotedAmount) || row.quotedAmount < 0 || row.quotedAmount > Number.MAX_SAFE_INTEGER)) return '예약 금액을 확인해 주세요.';
-    if (row.quotedCurrency && !/^[A-Z]{3}$/.test(row.quotedCurrency)) return '예약 통화를 확인해 주세요.';
-    if (row.guests && (!/^\d{1,3}$/.test(String(row.guests)) || Number(row.guests) < 1)) return '인원은 1~999명으로 입력해 주세요.';
+    if ([row.url, row.ticketUrl].some(url => url && !safeUrl(url))) return '예약 링크는 http:// 또는 https:// 주소로 입력';
+    if (row.quotedAmount !== undefined && (!Number.isFinite(row.quotedAmount) || row.quotedAmount < 0 || row.quotedAmount > Number.MAX_SAFE_INTEGER)) return '예약 금액 확인';
+    if (row.quotedCurrency && !/^[A-Z]{3}$/.test(row.quotedCurrency)) return '예약 통화 확인';
+    if (row.guests && (!/^\d{1,3}$/.test(String(row.guests)) || Number(row.guests) < 1)) return '인원은 1~999명으로 입력';
     return '';
   }
   // Display occurrences share their original reservation/expense identity.
   function reservationOccurrences(trip) {
     return reservations(trip).flatMap(row => {
       const first = { ...row, occurrenceId: `${row.id}:outbound`, reservationId: row.id };
+      if (row.source === 'manual' && row.type === 'transport' && validDate(row.returnDate)) return [first, { ...first, occurrenceId: `${row.id}:return`,
+        date: row.returnDate, time: row.returnTime || '', endTime: row.returnEndTime || '', arrivalDate: '', serviceNumber: row.returnNumber || row.serviceNumber || '', from: row.to, to: row.from,
+        title: row.from && row.to ? `${row.to} → ${row.from}` : `${row.title} · 오는 편`, returnJourney: true }];
       if (row.source !== 'entry' || row.type !== 'transport' || !validDate(row.endDate)) return [first];
       return [{ ...first, endDate: '', endTime: '' }, { ...row, id: row.id, occurrenceId: `${row.id}:return`, reservationId: row.id,
         date: row.endDate, time: row.endTime, endDate: '', endTime: '', from: row.to, to: row.from,
@@ -299,6 +305,20 @@
     return { items, next, completed: items.filter(item => completed.has(item.id)), skipped: items.filter(item => skipped.has(item.id)),
       remaining: available.filter(item => item.id !== next?.id), earlier: next ? available.filter(item => items.indexOf(item) < items.indexOf(next)) : available,
       allDone: items.length > 0 && items.every(item => completed.has(item.id)) };
+  }
+  // Who a booking is for. Nobody named means everybody.
+  const people = row => String(row?.people || '').split(',').map(key => key.trim()).filter(Boolean);
+  // What each ticket's code says, one line a ticket.
+  const ticketCodes = row => String(row?.ticketCodes || '').split('\n').map(value => value.trim()).filter(Boolean);
+  // Rows an edited trip on both ways owns: each way follows its own schedule.
+  function updateManualItinerary(items, row) {
+    const id = `manual:${row.id}`, ways = reservationOccurrences({ travelCompanion: { reservations: [row] } });
+    return asList(items).map(item => {
+      if (item.linkedReservationId !== id) return item;
+      const way = ways.find(other => Boolean(other.returnJourney) === (item.reservationJourney === 'return'));
+      if (way) return itineraryForReservation(way, item);
+      const copy = { ...item }; delete copy.linkedReservationId; delete copy.reservationJourney; return copy;
+    });
   }
   function activeStays(trip, date) { return reservations(trip).filter(row => row.type === 'stay' && row.date <= date && row.endDate > date); }
   function reservationForItem(trip, item) {
@@ -375,7 +395,8 @@
     result.push(current); return result.join('\r\n');
   }
   function createCalendar(trip, timeZone, now = new Date()) {
-    const items = asList(trip.itineraryItems);
+    // Saved places have no day yet, so they are not part of the calendar.
+    const items = asList(trip.itineraryItems).filter(item => item.date);
     if (!items.length) throw new Error('내보낼 일정이 없어요.');
     const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TripLOG//Travel Planner//KO', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${icsText(trip.tripName || 'TripLOG 여행')}`];
@@ -409,7 +430,7 @@
     return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${esc(trip.tripName)} · 포켓노트</title><style>*{box-sizing:border-box}body{margin:0;background:#fff;color:#0b1020;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:24px 18px}h1{font-size:32px;line-height:1.2;margin:28px 0 8px}h2{font-size:23px;margin-top:30px}h3{margin:0 0 6px;font-size:19px}p{margin:6px 0;overflow-wrap:anywhere}article{border:2px solid #0b1020;border-radius:10px;padding:16px;margin:12px 0;break-inside:avoid}.muted{color:#686b75}.badge{background:#fff05a;border:1px solid;border-radius:6px;padding:2px 8px;display:inline-block}.logo{font-size:24px}.logo span{background:#f7afc7;border:2px solid;border-radius:7px}.summary{background:#bce6fb}code{font:inherit;font-weight:700;overflow-wrap:anywhere}footer{margin-top:32px;border-top:1px solid #e4e5e9;padding-top:14px}@media print{main{max-width:none}article{box-shadow:none}}</style></head><body><main>${header}<h1>${esc(trip.tripName || '나의 여행')}</h1><p class="muted">${esc(trip.startDate)} – ${esc(trip.endDate)} · ${esc([trip.city, trip.country].filter(Boolean).join(' · '))}</p><span class="badge">오프라인 포켓노트</span><p class="muted">저장한 시점의 기록입니다. 변경한 일정은 다시 저장해 주세요.</p>${itinerary ? `<h2>여행 일정</h2>${items.length ? items.map(item => `<article><small>${esc(item.date)} · ${esc(item.time || '시간 미정')}${item.endTime ? ' – ' + esc(item.endTime) : ''}</small><h3>${esc(item.place)}</h3>${line('장소', item.location)}${line('메모', item.memo)}</article>`).join('') : '<p>등록된 일정이 없어요.</p>'}` : ''}${includeReservations ? `<h2>예약 지갑</h2>${wallet.length ? wallet.map(row => `<article><span class="badge">${types[row.type].label}</span><h3>${esc(row.title)}</h3>${line('일자', [row.date, row.endDate ? '– ' + row.endDate : '', row.time].filter(Boolean).join(' '))}${line('장소', row.location)}${references ? line('예약번호', row.reference) : ''}${references ? line('메모', row.note) : ''}</article>`).join('') : '<p>등록된 예약이 없어요.</p>'}` : ''}${costs || budget ? `<article class="summary"><h2>여행 경비</h2>${line('누적 지출', money(cost.total))}${line('기록한 지출', cost.count + '건')}</article>` : ''}<footer class="muted">TripLOG · 이 문서는 인터넷 연결 없이 열 수 있습니다. ${references ? '예약번호가 포함되어 있으니 개인 기기에 보관하세요.' : '예약번호와 예약 메모는 제외했습니다.'}</footer></main></body></html>`;
   }
   const api = { types, transportKinds, transportInfo, transportFromItinerary, itineraryForReservation, stayFromEntry, stayItinerary, defaultStayItinerary, arrivalDay, endMinutes, defaultItineraryDate, esc, validDate, minutes, clock, days, dayItems, flags, transitMinutes, dateInZone, defaultZone, today, dailySpending, reviewDay, outsideItems, signature, planAdjustment, applyAdjustment, undoAdjustment, safeUrl, reservations, validateReservation, directions, utcTime, foldLine, createCalendar, createPocketNote };
-  Object.assign(api, { reservationOccurrences, walletGroups, progress, activeStays, reservationForItem, itemDuration, analysis, updateEntryItinerary });
+  Object.assign(api, { reservationOccurrences, walletGroups, progress, activeStays, reservationForItem, itemDuration, analysis, updateEntryItinerary, updateManualItinerary, people, ticketCodes });
   if (node) module.exports = api;
   else window.TripLog.register('features.travelCompanion.model', api);
 })();

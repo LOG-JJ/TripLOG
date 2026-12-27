@@ -51,8 +51,7 @@ async function main() {
     await page.waitForFunction(() => window.TripLogSyncRepository.cached(state.id).queue.length === 0);
     assert.equal(await page.title(), '여행 가계부'); assert((await page.locator('body').innerText()).includes('순천만 국가정원'));
     assert.equal(await page.locator('nextjs-portal, vite-error-overlay').count(), 0);
-    await page.locator(`[data-itinerary-action="edit"][data-id="${item.id}"]`).last().click();
-    await page.locator('#itineraryExtraDetails > summary').click();
+    await page.evaluate(id => startItineraryEdit(findItineraryItem(id)), item.id);
     await page.locator('#itineraryMemoInput').fill('웹에서 입력한 메모');
     await page.locator('#itinerarySubmitButton').click(); await page.locator('#itineraryEditor').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => window.TripLogSyncRepository.cached(state.id).queue.length === 0);
@@ -75,7 +74,7 @@ async function main() {
     assert((await reportPage.locator('body').innerText()).includes('24500') || (await reportPage.locator('body').innerText()).includes('24,500'));
     assert.equal(await reportPage.locator('tbody tr').count(), 2);
     await reportPage.screenshot({ path: path.join(output, 'cli-report.png'), fullPage: true });
-    const expectedExternalBlocks = consoleErrors.filter(error => error.text === 'Failed to load resource: net::ERR_FAILED' && /^(https:\/\/fonts\.googleapis\.com\/|https:\/\/cdn\.jsdelivr\.net\/gh\/orioncactus\/pretendard@|https:\/\/(tile|nominatim)\.openstreetmap\.org\/)/.test(error.url));
+    const expectedExternalBlocks = consoleErrors.filter(error => error.text === 'Failed to load resource: net::ERR_FAILED' && /^(https:\/\/fonts\.googleapis\.com\/|https:\/\/api\.open-meteo\.com\/|https:\/\/cdn\.jsdelivr\.net\/gh\/orioncactus\/pretendard@|https:\/\/(tile|nominatim)\.openstreetmap\.org\/)/.test(error.url));
     const applicationErrors = consoleErrors.filter(error => !expectedExternalBlocks.includes(error));
     assert.deepEqual(errors, []); assert.deepEqual(applicationErrors, []);
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, browser: 'Playwright', reason: 'Browser plugin not available', viewports: ['1440x1000', '390x844'], identity: await page.title(), pageErrors: errors, applicationErrors, expectedExternalBlocks, checks: ['CLI to web', 'web to CLI', 'linked expense parity', 'no horizontal overflow', 'PDF and HTML export'], productionDataUsed: false }, null, 2));

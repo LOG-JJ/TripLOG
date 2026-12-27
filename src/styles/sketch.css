@@ -1,0 +1,94 @@
+/* Redesigned screens carry their look inline (ui/sketch.js). This file holds
+ * only what a style attribute cannot say: focus, disabled, controls, windows. */
+:root { --sk-disp: 'TripLOG Jua', 'TripLOG Collaboration', 'Pretendard', sans-serif; }
+.sk { box-sizing: border-box; color: #17203a; font-family: 'TripLOG Collaboration', 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 15px; font-weight: 400; line-height: 1.45; letter-spacing: -.2px; }
+.sk *, .sk *::before { box-sizing: border-box; }
+.sk :is(h1, h2, h3, h4, p, ul, ol) { margin: 0; padding: 0; color: inherit; font-family: inherit; letter-spacing: inherit; }
+.sk :is(img, svg) { display: block; flex: none; max-width: none; }
+.sk svg { overflow: visible; }
+.sk a { color: inherit; }
+.sk .sk-btn { text-align: left; }
+.sk .sk-btn:disabled { cursor: default; opacity: .45; }
+.sk .sk-btn:active:not(:disabled) { filter: brightness(.96); }
+.sk :is(.sk-btn, select, summary, [tabindex]):focus-visible { outline: 3px solid #1763bf; outline-offset: 2px; }
+.sk :is(h1, h2)[tabindex="-1"]:focus { outline: none; }
+.sk .sk-input { width: 100%; min-width: 0; min-height: 0; height: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: #17203a; font-family: inherit; line-height: 22px; letter-spacing: inherit; outline: none; resize: none; appearance: none; }
+/* Older page rules reach plain controls; the id in :is() only adds weight. */
+.sk:is(#sk-weight, .sk) .sk-input { width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.sk:is(#sk-weight, .sk) label { flex-flow: row nowrap; }
+body.rd-app .sk .sk-input:is(:focus, :focus-visible) { border: 0; outline: none; box-shadow: none; }
+.sk input.sk-input { height: 100%; }
+.sk .sk-input::placeholder { color: #56607a; opacity: 1; font-weight: 500; }
+.sk .sk-input[data-name=from]::placeholder, .sk .sk-input[data-name=to]::placeholder { opacity: .4; }
+.sk label:focus-within, .sk .sk-focus:focus-within { outline: 3px solid #1763bf; outline-offset: 2px; }
+.sk label:has(input[type=checkbox], input[type=radio], input[type=file]):not(:has(:focus-visible)) { outline: none; }
+.sk label:has(input[type=text], input[type=search], input[type=password], input[type=email], textarea) { cursor: text; outline: none; }
+.sk label > span:focus-within { outline: 3px solid #1763bf; outline-offset: 2px; }
+.sk label:not(:has(> span .sk-input)):focus-within { outline: 3px solid #1763bf; outline-offset: 2px; }
+.sk [data-scroll] { scrollbar-width: none; overscroll-behavior-x: contain; }
+.sk [data-scroll]::-webkit-scrollbar { display: none; }
+.sk select.sk-pick { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+
+/* Pages drawn as a whole use every pixel beside the menu. */
+.sk-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+html:has(body:is([data-page="travel"], [data-page="budget"], [data-page="settlement"], [data-page="report"], [data-page="settings"])) { background: #fff; scrollbar-gutter: auto; scrollbar-width: none; }
+html:has(body:is([data-page="travel"], [data-page="budget"], [data-page="settlement"], [data-page="report"], [data-page="settings"]))::-webkit-scrollbar { width: 0; height: 0; }
+body.rd-app:is([data-page="travel"], [data-page="budget"], [data-page="settlement"], [data-page="report"], [data-page="settings"]) { background: #fff; background-image: none; }
+body.rd-app:is([data-page="travel"], [data-page="budget"], [data-page="settlement"], [data-page="report"], [data-page="settings"]) .app-shell { width: 100%; max-width: none; padding: 0; }
+body.rd-app:not([data-page="start"]):is([data-page="travel"], [data-page="budget"], [data-page="settlement"], [data-page="report"], [data-page="settings"]) .page-stage { margin-right: 0; padding: 0; overflow: visible; perspective: none; transform-style: flat; }
+body.rd-app .page-view:is(#travelPage, #budgetPage, #settlementPage, #reportPage, #settingsPage) { position: relative; inset: auto; width: 100%; max-width: none; margin: 0; padding: 0 0 calc(var(--tl-nav-dock-height) + 28px); transform: none; animation: none; }
+@media (min-width: 1200px) and (min-height: 640px) { body.rd-app .page-view:is(#travelPage, #budgetPage, #settlementPage, #reportPage, #settingsPage) { padding-bottom: 0; } }
+
+body.rd-app .sk-dialog { box-sizing: border-box; width: 100%; height: fit-content; max-width: none; padding: 0; border: 0; color: #17203a; background: #fff; overscroll-behavior: contain; scrollbar-width: none; }
+body.rd-app .sk-dialog::backdrop { background: rgb(27 37 71 / .72); }
+body.rd-app .sk-dialog[open] { animation: tk-sheet-in 200ms cubic-bezier(.2, .7, .25, 1); }
+body.rd-app .sk-dialog:is(.is-sheet, .is-panel) { max-height: calc(var(--sheet-view, 100dvh) - 48px); margin: auto 0 var(--sheet-keyboard, 0); overflow: auto; border-top: 1.5px solid #17203a; border-radius: 24px 24px 0 0; }
+.sk-dialog:is(.is-sheet, .is-panel) > .sk-body { padding: 0 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
+body.rd-app .sk-dialog.is-page { height: 100dvh; max-height: none; margin: 0; overflow: auto; }
+.sk-dialog.is-page > .sk-body { min-height: 100%; padding: env(safe-area-inset-top, 0px) 0 calc(28px + env(safe-area-inset-bottom, 0px)); }
+.sk-page-head { position: sticky; z-index: 12; top: 0; background: #fff; }
+@media (min-width: 768px) {
+  body.rd-app .sk-dialog:is(.is-sheet, .is-page, .is-panel) { width: var(--sk-wide, 560px); height: fit-content; max-height: calc(var(--sheet-view, 100dvh) - 48px); margin: min(80px, 8vh) auto auto; border: 1.5px solid #17203a; border-radius: 24px; box-shadow: 0 4px 0 #17203a; }
+  .sk-dialog:is(.is-sheet, .is-page, .is-panel) > .sk-body { min-height: 0; padding: 18px 26px 26px; }
+}
+@media (min-width: 1100px) {
+  body.rd-app .sk-dialog.is-side { max-height: calc(100dvh - var(--sk-top, 20px) - 16px); margin: var(--sk-top, 20px) 16px auto auto; border-radius: 20px; box-shadow: 0 3px 0 #17203a; }
+  body.rd-app .sk-dialog.is-side::backdrop, body.rd-app #itineraryClock::backdrop { background: transparent; }
+  .sk-dialog.is-side > .sk-body { padding: 12px 18px 20px; }
+}
+body.rd-app .sk-dialog.is-full { width: auto; max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 236px; border: 0; border-left: 1.5px solid #17203a; border-radius: 0; box-shadow: none; animation: none; }
+body.rd-app .sk-dialog.is-full::backdrop { background: transparent; }
+.sk-dialog.is-full > .sk-body { min-height: 100%; padding: 0 0 32px; }
+@media (prefers-reduced-motion: reduce) { body.rd-app .sk-dialog[open] { animation: none; } }
+@media print { body.rd-app .sk-dialog { display: none; } }
+
+/* The itinerary pages: the drawing runs to the edges of the page. */
+.ex-dock { position: fixed; z-index: 30; bottom: calc(var(--tl-nav-dock-height) + 12px); left: 50%; width: min(calc(100% - 32px), 560px); transform: translateX(-50%); }
+:is(#budgetPage, #settlementPage):has(.ex-dock) { padding-bottom: calc(var(--tl-nav-dock-height) + 100px) !important; }
+@media (min-width: 1200px) and (min-height: 640px) { .ex-dock { left: calc(50% + 118px); bottom: 16px; } }
+body[data-recap] .rd-header, body:has(#settlementPage:not([hidden]) [data-key="settle-items"]) .rd-header { display: none; }
+@media (max-width: 1199px), (max-height: 639px) {
+  body.rd-app[data-page="travel"][data-tool] .rd-header, body.rd-app[data-page="travel"][data-tool="page"] .tl-bottom-nav { display: none; }
+  body.rd-app[data-page="travel"][data-tool="page"] #travelPage { padding-bottom: 0; }
+  body.rd-app[data-page="settings"] :is(.rd-header, .tl-bottom-nav, .rd-fab) { display: none; }
+  body.rd-app[data-page="settings"] #settingsPage { padding-bottom: 0; }
+}
+#itineraryEditView { min-height: 60vh; background: #fff; }
+.sk .sk-jet { animation: sk-jet 3.6s ease-in-out infinite alternate; }
+@keyframes sk-jet { to { transform: translate(10px, -6px); } }
+@media (prefers-reduced-motion: reduce) { .sk .sk-jet { animation: none; } }
+html.sk-dragging, html.sk-dragging * { cursor: grabbing !important; user-select: none !important; }
+
+/* Notices */
+body .toss-toast.sk-toast { position: fixed; z-index: 1200; top: auto; right: auto; bottom: calc(var(--tl-nav-dock-height, 0px) + 14px); left: 50%; width: auto; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 12px); transition: opacity 160ms, transform 160ms, visibility 160ms; backdrop-filter: none; }
+body .toss-toast.sk-toast.show { opacity: 1; visibility: visible; pointer-events: none; transform: translate(-50%, 0); }
+.sk-toast.show [data-toast-act] { pointer-events: auto; }
+dialog .toss-toast.sk-toast { bottom: 20px; }
+@media (max-width: 1199px), (max-height: 639px) { body:has(#budgetPage:not([hidden]) .ex-dock) > .toss-toast.sk-toast { bottom: calc(var(--tl-nav-dock-height, 0px) + 84px); } }
+.sk-toast .sk-ring { stroke-dashoffset: 0; animation: sk-ring var(--toast-time, 8000ms) linear forwards; }
+@keyframes sk-ring { to { stroke-dashoffset: 88; } }
+@media (min-width: 1200px) and (min-height: 640px) { body .toss-toast.sk-toast { right: 24px; bottom: 24px; left: auto; transform: translate(0, 12px); } body .toss-toast.sk-toast.show { transform: none; }
+  /* A form beside the page keeps its buttons clear of the notice. */
+  body:has([data-docked-form]) > .toss-toast.sk-toast { right: 440px; } }
+@media (prefers-reduced-motion: reduce) { body .toss-toast.sk-toast { transition: none; } }
+@media print { .sk-toast { display: none !important; } }

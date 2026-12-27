@@ -3,9 +3,9 @@
 const domesticMapViews = new Map();
 
 function setDomesticMapStatus(view) {
-  const message = view.tileError ? '지도를 불러오지 못했어요. 연결을 확인하거나 아래 네이버지도 버튼을 이용해 주세요.'
-    : view.locating ? '장소 위치를 찾고 있어요…' : !view.tileLoaded ? '지도를 불러오는 중…'
-    : view.incomplete ? '확인된 장소를 표시했어요. 일부 장소는 이름이나 주소를 확인해 주세요.' : '';
+  const message = view.tileError ? '지도 불러오기 실패. 연결을 확인하거나 아래 네이버지도 버튼 사용'
+    : view.locating ? '장소 위치를 찾고 있음…' : !view.tileLoaded ? '지도를 불러오는 중…'
+    : view.incomplete ? '확인된 장소를 표시함. 일부 장소는 이름이나 주소 확인' : '';
   view.status.textContent = message; view.status.hidden = !message;
   view.host.dataset.mapState = view.tileError ? 'error' : view.locating || !view.tileLoaded ? 'loading' : 'ready';
   view.host.setAttribute('aria-busy', String(!view.tileError && (view.locating || !view.tileLoaded)));

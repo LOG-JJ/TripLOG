@@ -126,13 +126,16 @@ function normalizeTravelCompanion(value, items) {
     reference: string(row.reference), location: string(row.location), url: string(row.url), note: string(row.note),
     ticketUrl: string(row.ticketUrl), guests: string(row.guests), seats: string(row.seats), operator: string(row.operator), serviceNumber: string(row.serviceNumber),
     linkedExpenseId: string(row.linkedExpenseId), linkedItineraryId: string(row.linkedItineraryId),
+    ...Object.fromEntries(["people", "ticketCodes", "returnDate", "returnTime", "returnEndTime", "returnNumber"].filter(key => string(row[key])).map(key => [key, row[key]])),
     quotedAmount: Number.isFinite(row.quotedAmount) && row.quotedAmount >= 0 ? row.quotedAmount : 0, quotedCurrency: string(row.quotedCurrency),
   }));
   // A linked transport schedule owns its route and times. Persist the same values
   // in the wallet after any itinerary edit (including quick time adjustments).
   for (const row of reservations) {
     if (row.type !== 'transport') continue;
-    const linked = Array.isArray(items) && items.find(item => item?.linkedReservationId === `manual:${row.id}` && item.theme === 'transport' && item.transportReservation);
+    const own = (Array.isArray(items) ? items : []).filter(item => item?.linkedReservationId === `manual:${row.id}` && item.theme === 'transport' && item.transportReservation);
+    const back = row.returnDate && own.find(item => item.reservationJourney === 'return'), linked = own.find(item => item.reservationJourney !== 'return');
+    if (back) for (const [key, value] of [['returnDate', back.date], ['returnTime', back.time], ['returnEndTime', back.endTime]]) if (string(value)) row[key] = value; else if (key !== 'returnDate') delete row[key];
     if (!linked) continue;
     Object.assign(row, {
       title: string(linked.voucherName) || string(linked.place) || row.title,
@@ -315,6 +318,7 @@ function normalizeCollaborationSettings(value = {}) {
     ownerEmail: typeof source.ownerEmail === "string" ? source.ownerEmail : "",
     inviteToken: typeof source.inviteToken === "string" ? source.inviteToken : "",
     lastInviteUrl: typeof source.lastInviteUrl === "string" ? source.lastInviteUrl : "",
+    inviteExpiresAt: typeof source.inviteExpiresAt === "string" ? source.inviteExpiresAt : "",
     members: Array.isArray(source.members)
       ? source.members
           .filter((member) => member && typeof member === "object")
@@ -491,12 +495,12 @@ function switchTrip(tripId) {
   return saveAndRender();
 }
 
-async function createNewTrip({ tripName, country, countryCode, city, travelMode, startDate, endDate, totalBudget }) {
+async function createNewTrip({ tripName, country, countryCode, city, travelMode, startDate, endDate, totalBudget, coverColor, currencyCode, exchangeRate, packingList, companions, itineraryItems }) {
   const trips = getTrips();
   const newId = window.TripLogSyncModel?.uuid() || "trip_" + Date.now();
   const normalizedTravelMode = travelMode === "overseas" ? "overseas" : "domestic";
   const normalizedCountryCode = (countryCode || (normalizedTravelMode === "domestic" ? "KR" : "")).toUpperCase();
-  const matchedCurrencyCode = getCurrencyCodeForCountry(normalizedCountryCode, normalizedTravelMode);
+  const matchedCurrencyCode = currencyCode || getCurrencyCodeForCountry(normalizedCountryCode, normalizedTravelMode);
   const matchedCurrency = currencies.find((currency) => currency.code === matchedCurrencyCode) || currencies[0];
   const newTrip = {
     ...getFallbackState(newId),
@@ -510,9 +514,10 @@ async function createNewTrip({ tripName, country, countryCode, city, travelMode,
     currencySymbol: matchedCurrency.symbol,
     currencyUnit: matchedCurrency.unit,
     exchangeBase: matchedCurrency.rateBase,
-    exchangeRate: getDefaultExchangeRateForCurrency(matchedCurrency.code),
-    exchangeRateSource: "국가 기본값",
+    exchangeRate: exchangeRate > 0 ? exchangeRate : getDefaultExchangeRateForCurrency(matchedCurrency.code),
+    exchangeRateSource: exchangeRate > 0 ? "수동 입력" : "국가 기본값",
     currencyAutoMatchedCountryCode: normalizedCountryCode,
+    ...(coverColor ? { coverColor } : {}),
     startDate: startDate || "2026-06-09",
     endDate: endDate || "2026-06-16",
     selectedDate: startDate || "2026-06-09",
@@ -520,9 +525,9 @@ async function createNewTrip({ tripName, country, countryCode, city, travelMode,
     lastActiveItineraryDate: startDate || "2026-06-09",
     totalBudget: totalBudget || 0,
     entries: [],
-    itineraryItems: [],
-    packingList: typeof getDefaultPackingList === "function" ? getDefaultPackingList() : [],
-    companions: [],
+    itineraryItems: itineraryItems || [],
+    packingList: packingList || (typeof getDefaultPackingList === "function" ? getDefaultPackingList() : []),
+    companions: companions || [],
     collaboration: normalizeCollaborationSettings({}),
   };
 
@@ -545,14 +550,13 @@ async function deleteTrip(tripId) {
   if (!trip) return false;
   const record = window.TripLogSyncRepository?.cached(tripId);
   const account = repositoryAccount, project = repositoryProject;
-  const kind = record?.serverId ? "shared-trip" : "trip";
-  if (!record?.removal && !await window.TripLog.ui.confirmation.ask({ kind, subject: trip.tripName || '새로운 여행' })) {
+  if (!record?.removal && !await window.TripLog.features.settings.removal.ask(trip, { server: Boolean(record?.serverId) })) {
     return false;
   }
   if (!getTrips().some(trip => trip.id === tripId)) return false;
   const latest = window.TripLogSyncRepository?.cached(tripId);
   if (repositoryAccount !== account || repositoryProject !== project || latest?.serverId !== record?.serverId || latest?.role !== record?.role) {
-    showToast("여행의 공유 상태가 바뀌었어요. 다시 선택해 주세요.");
+    showToast("여행의 공유 상태 변경됨. 다시 선택");
     return false;
   }
   repositoryTripRemovals.add(tripId);
@@ -578,13 +582,13 @@ async function deleteTrip(tripId) {
       }
       result = { removed: true, serverDeleted: true };
     }
-    showToast(result.serverDeleted ? "여행을 삭제했어요." : "내 여행 목록에서 삭제했어요. 동행의 여행은 유지됩니다.");
+    showToast(result.serverDeleted ? { title: "여행 삭제", note: trip.tripName || "", icon: "trash", tone: "pink" } : { title: "내 목록에서 삭제", note: "동행의 여행은 유지", icon: "trash", tone: "pink" });
     render(); return true;
   } catch (error) {
     const pending = window.TripLogSyncRepository?.cached(tripId)?.removal;
-    showToast(error?.message === "UNSYNCED_CHANGES" ? "저장 대기 중인 변경과 충돌을 먼저 정리해 주세요." : pending
-      ? "삭제 결과를 확인하지 못했어요. 다시 누르면 같은 요청으로 확인해요."
-      : "여행을 삭제하지 못했어요. 연결과 저장 상태를 확인한 뒤 다시 시도해 주세요.");
+    showToast(error?.message === "UNSYNCED_CHANGES" ? "저장 대기 중인 변경과 충돌 먼저 정리" : pending
+      ? "삭제 결과 확인 못 함. 다시 누르면 같은 요청으로 확인"
+      : "여행 삭제 실패. 연결과 저장 상태 확인");
     return false;
   } finally {
     repositoryTripRemovals.delete(tripId);
@@ -825,7 +829,9 @@ function applyRepositoryChange(localId) {
   }
   Object.assign(state, next, selected);
   rememberRepositoryView(state, source);
-  if (M.equal(previous, state) || typeof render !== "function") return;
+  if (M.equal(previous, state)) return;
+  window.dispatchEvent(new CustomEvent("triplog:trip-merged", { detail: { id: localId } }));
+  if (typeof render !== "function") return;
   const active = document.activeElement;
   const scopes = [...document.querySelectorAll("dialog[open], form:focus-within")];
   const values = [...new Set(scopes.flatMap(scope => [...scope.querySelectorAll("input[id],textarea[id],select[id]")]))].map(el => ({ id: el.id, value: el.value, checked: el.checked, start: el.selectionStart, end: el.selectionEnd }));

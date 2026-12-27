@@ -3,17 +3,17 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createServer } = require('./serve-test');
-const fixtures = require('../tests/fixtures/trip-header');
+const headerTrips = require('../tests/fixtures/trip-header');
 const root = path.resolve(__dirname, '..');
-function createTripHeaderPreview({ serviceWorkers = false } = {}) {
+function createTripHeaderPreview({ serviceWorkers = false, fixtures = headerTrips, now = '2026-10-04T09:00:00+09:00', displayName = '여행 헤더' } = {}) {
   const staticFiles = createServer({ pagesRedirects: true });
-  const user = { id: '00000000-0000-4000-8000-000000000096', email: 'header@example.test', user_metadata: { display_name: '여행 헤더' } };
+  const user = { id: '00000000-0000-4000-8000-000000000096', email: 'header@example.test', user_metadata: { display_name: displayName } };
   const boot = `<script>(() => {
-    const NativeDate = Date, offset = Date.parse('2026-10-04T09:00:00+09:00') - Date.now();
+    const NativeDate = Date, offset = Date.parse(${JSON.stringify(now)}) - Date.now();
     window.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : [NativeDate.now()+offset])); } static now() { return NativeDate.now()+offset; } };
     if (!localStorage.getItem('trip-header-preview')) {
       localStorage.setItem('domesticTravelExpensePlanner.trips.v2', JSON.stringify(${JSON.stringify(fixtures)}));
-      localStorage.setItem('domesticTravelExpensePlanner.activeTripId.v2', 'trip-header-suncheon');
+      localStorage.setItem('domesticTravelExpensePlanner.activeTripId.v2', ${JSON.stringify(fixtures[0]?.id || '')});
       localStorage.setItem('trip-header-preview', '1');
     }
   })();</script>`;

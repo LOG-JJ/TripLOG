@@ -21,21 +21,24 @@ async function main() {
     await page.goto(`${origin}/Travel?page=overview`); await waitForApp(page);
     const navigate = (pageName, date) => page.evaluate(({ pageName, date }) => window.TripLog.features.redesign.workspace.navigate(pageName, date ? { date } : {}), { pageName, date });
     const selected = async date => {
-      await page.waitForFunction(date => state.selectedItineraryDate === date && document.querySelector('#itineraryDayStrip .active')?.dataset.date === date, date);
-      assert.equal(await page.locator('#itineraryList .timeline-place').innerText(), `${dates.indexOf(date) + 1}일차 장소`);
+      await page.waitForFunction(date => state.selectedItineraryDate === date && document.querySelector('#itineraryEditView [data-act=day][aria-selected=true]')?.dataset.date === date, date);
+      assert.equal(await page.locator('#itineraryEditView [data-stop]').first().getAttribute('data-stop'), `day-${dates.indexOf(date)}`);
     };
     for (const [now, date, title] of [
-      ['2026-10-23', dates[0], '첫날 일정'], ['2026-10-24', dates[0], '오늘 일정'],
-      ['2026-10-26', dates[2], '오늘 일정'], ['2026-10-28', dates[4], '오늘 일정'],
-      ['2026-10-29', dates[4], '마지막 날 일정'], ['2026-11-02', dates[4], '마지막 날 일정'],
+      ['2026-10-23', dates[0], '첫날 일정'], ['2026-10-24', dates[0], '다음 일정'],
+      ['2026-10-26', dates[2], '다음 일정'], ['2026-10-28', dates[4], '다음 일정'],
+      ['2026-10-29', dates[4], ''], ['2026-11-02', dates[4], ''],
     ]) {
-      await page.clock.setFixedTime(new Date(`${now}T12:00:00+09:00`));
+      // Before the 10:00 stop, so today's plan is still the next one.
+      await page.clock.setFixedTime(new Date(`${now}T09:00:00+09:00`));
       await navigate('overview');
-      assert.equal(await page.locator('#rdOverviewScheduleTitle').innerText(), title);
-      assert.equal(await page.locator('.rd-key-schedule .rd-plan-row b').innerText(), `${dates.indexOf(date) + 1}일차 장소`);
-      await page.locator('[data-rd-action="overview-itinerary"]').click(); await selected(date);
+      if (title) {
+        const section = page.locator('#rdOverview section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+        assert.match(await section.innerText(), new RegExp(`${dates.indexOf(date) + 1}일차 장소`));
+      } else assert.equal(await page.locator('#rdOverview .tk-ticket, #rdOverview .ov-plans').count(), 0, 'A finished trip has no next stop');
+      await page.locator('.tl-bottom-nav:not(.tl-nav-dock) [data-trip-nav="itinerary"]').last().click(); await selected(date);
       // A manual day remains selected while rendering/saving the current screen.
-      await page.locator(`#itineraryDayStrip [data-date="${dates[1]}"]`).click();
+      await page.locator(`#itineraryEditView [data-act=day][data-date="${dates[1]}"]`).click();
       await selected(dates[1]); await page.evaluate(() => render()); await selected(dates[1]);
       // Reopening Schedule through the actual dock/menu resets to the current date.
       await page.locator('.tl-bottom-nav:not(.tl-nav-dock) [data-trip-nav="itinerary"]').last().click();
@@ -45,23 +48,22 @@ async function main() {
     await page.clock.setFixedTime(new Date('2026-10-26T09:00:00+09:00'));
     await page.evaluate(() => { state.itineraryItems = state.itineraryItems.filter(item => item.date !== '2026-10-26'); });
     await navigate('overview');
-    assert.equal(await page.locator('#rdOverviewScheduleTitle').innerText(), '오늘 일정');
-    assert.equal(await page.locator('.rd-key-schedule .rd-plan-row').count(), 0, 'An empty today must not fall back to another day');
+    assert.match(await page.locator('#rdOverview .tk-ticket').innerText(), /내일[\s\S]+4일차 장소/, 'An empty today names the day of the next stop');
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('[data-rd-action="overview-add-plan"]').click();
-    assert.equal(await page.locator('#itineraryDaySelect').inputValue(), dates[2]);
-    await page.locator('#itineraryEditorClose').click();
-    await navigate('itinerary', 'all');
-    assert.equal(await page.evaluate(() => state.selectedItineraryDate), 'all', 'Explicit All links remain available');
+    assert.equal(await page.evaluate(() => itineraryDraft.date), dates[2]);
+    await page.evaluate(() => TripLog.ui.sketch.closeAll());
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.setFixedTime(new Date('2026-10-25T15:30:00Z'));
     await page.evaluate(() => { state.countryCode = 'GB'; state.travelCompanion.timeZone = 'Europe/London'; });
     await navigate('overview');
-    assert.equal(await page.locator('[data-rd-action="overview-itinerary"]').getAttribute('data-date'), dates[1], 'Use the destination day near midnight');
+    assert.match(await page.locator('.th-countdown').innerText(), /DAY 2/, 'Use the destination day near midnight');
     await navigate('itinerary'); await selected(dates[1]);
     await page.screenshot({ path: path.join(output, 'current-day-mobile-390.png') });
     await navigate('itinerary', dates[0]); await selected(dates[0]);
     assert.deepEqual(errors, []);
-    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ passed: true, cases, emptyToday: true, destinationTimeZone: true, manualDayPreserved: true, explicitDateAndAll: true, errors }, null, 2));
-    console.log('PASS default itinerary date: overview and actual Schedule menu, before/during/after travel, start/end boundaries, empty today, destination timezone, manual selection and explicit date/All links. '+output);
+    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ passed: true, cases, emptyToday: true, destinationTimeZone: true, manualDayPreserved: true, explicitDate: true, errors }, null, 2));
+    console.log('PASS default itinerary date: overview and actual Schedule menu, before/during/after travel, start/end boundaries, empty today, destination timezone, manual selection and explicit date links. '+output);
   } finally { await browser.close(); await stopServer(server); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

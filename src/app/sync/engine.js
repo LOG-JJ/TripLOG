@@ -259,7 +259,19 @@
       for (const subscription of subscriptions.values()) subscription.close?.(); subscriptions.clear();
       error = null; retryAt = 0;
     }
-    async function resolve(localId, conflictId, choice) {
+    // The trip as it would be with all of my side of a conflict.
+    function mine(record, conflict) {
+      const entities = M.encode(record.snapshot);
+      const patches = M.clone(conflict.patches).map(patch => {
+        const now = entities[M.key(patch.kind, patch.id)];
+        if (patch.action !== "patch" || now) return patch;
+        const original = conflict.originalEntities?.[M.key(patch.kind, patch.id)] || conflict.originalEntity;
+        return { ...patch, action: "create", fields: { ...(original?.fields || patch.before || {}), ...patch.fields }, before: null };
+      });
+      return M.decode(M.apply(entities, patches).entities, record.snapshot);
+    }
+    // adapt picks which of my patches go back out; without it all of them do.
+    async function resolve(localId, conflictId, choice, adapt = null) {
       if (!["local", "server", "copy"].includes(choice)) throw new Error("INVALID_CHOICE");
       const token = generation, actor = accountId, project = projectId;
       const guard = record => { if (token !== generation || (record.accountId && (!active || record.accountId !== actor)) || (record.projectId && record.projectId !== project)) throw new Error("SESSION_CHANGED"); };
@@ -272,6 +284,12 @@
         const documents = Object.fromEntries(Object.entries(M.apply(source.base || {}, source.queue.flatMap(q => q.patches)).entities).filter(([, e]) => ["note_update", "comment"].includes(e.kind)));
         await R.update(snapshot.id, () => { guard(source); return { ...R.makeRecord(snapshot), base: { ...M.encode(snapshot), ...documents }, accountId: actor, projectId: project, quarantined: true }; });
         choice = "server";
+      } else if (choice === "server" || adapt) {
+        // What is not picked stays in the restore points.
+        const source = await R.read(localId);
+        guard(source);
+        const dropped = source.conflicts.find(c => c.id === conflictId);
+        if (dropped) await R.keep?.(localId, dropped.snapshot || mine(source, dropped), "before-conflict-resolution");
       }
       await R.update(localId, record => {
         guard(record);
@@ -282,9 +300,9 @@
         if (choice === "server" && conflict.patches.some(p => p.kind === "note_update")) record.noteGeneration = (record.noteGeneration || 0) + 1;
         if (choice === "local") {
           let patches;
-          if (conflict.source === "migration") throw new Error("최신 여행을 자동으로 확인하고 있습니다. 잠시 후 다시 열어 주세요.");
+          if (conflict.source === "migration") throw new Error("최신 여행을 자동으로 확인하고 있습니다. 잠시 후 다시 열기.");
           else {
-            patches = M.clone(conflict.patches);
+            patches = adapt ? adapt(M.clone(conflict.patches)) : M.clone(conflict.patches);
             const replacements = new Map();
             for (const patch of patches) {
               const current = (record.base || M.encode(record.snapshot))[M.key(patch.kind, patch.id)];

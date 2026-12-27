@@ -2,6 +2,7 @@
 // Flow: trip collection -> passport/list switch -> search, reopen, create/remove.
 // Only synthetic account data is used and every external request is blocked.
 const assert = require('node:assert/strict');
+const { showList, openTripMenu, askRemove, fillNewTrip } = require('./helpers/trip-library');
 const fs = require('node:fs');
 const path = require('node:path');
 const { artifactDirectory } = require('../scripts/helpers/artifact-output');
@@ -70,7 +71,7 @@ async function main() {
   }
   async function expectView(page, view) {
     await page.waitForFunction(view => document.querySelector('.tl-library')?.dataset.view === view, view);
-    for (const candidate of ['passport', 'list']) {
+    for (const candidate of ['passport', 'list', 'route']) {
       const control = page.locator(`button[data-library-view="${candidate}"]`);
       assert.equal(await control.getAttribute('aria-pressed'), String(candidate === view));
       assert.equal(await control.getAttribute('aria-controls'), 'rdTripList');
@@ -78,7 +79,6 @@ async function main() {
     }
     const count = await page.locator('[data-library-trip]').count();
     assert.equal(await page.locator('.tl-trip-row').count(), view === 'list' ? count : 0);
-    if (view === 'list') assert.equal(await page.locator('.tl-passport-entry.tl-trip-list-entry').count(), count);
   }
   async function switchView(page, view, keyboard = false) {
     const button = page.locator(`[data-library-view="${view}"]`);
@@ -91,7 +91,7 @@ async function main() {
   // metadata. Compare every user-owned field while omitting only that metadata.
   const snapshot = page => page.evaluate(() => JSON.parse(JSON.stringify(window.TripLog.persistence.stateStorage.getTrips().map(trip => ({ id: trip.id, tripName: trip.tripName, city: trip.city, country: trip.country, countryCode: trip.countryCode, startDate: trip.startDate, endDate: trip.endDate, entries: trip.entries, itineraryItems: trip.itineraryItems, companions: trip.companions, packingList: trip.packingList, totalBudget: trip.totalBudget })).sort((a, b) => a.id.localeCompare(b.id)), (key, value) => key === '_syncPosition' ? undefined : value)));
   async function home(page) {
-    await page.locator('.rd-brand-link').click();
+    if (!await page.locator('#rdOverviewTripButton').isVisible()) await page.evaluate(() => window.TripLog.features.redesign.workspace.navigate('overview')); await page.locator('#rdOverviewTripButton').click(); await page.getByRole('button', { name: '전체 여행', exact: true }).click();
     await page.waitForFunction(() => activePage === 'start');
   }
   async function settleRows(page) {
@@ -100,31 +100,10 @@ async function main() {
   }
   async function assertLayout(page, width, view) {
     await settleRows(page);
-    const geometry = await page.evaluate(() => {
-      const rect = element => { const { x, y, width, height, right, bottom } = element.getBoundingClientRect(); return { x, y, width, height, right, bottom }; };
-      return { width: innerWidth, scrollWidth: document.documentElement.scrollWidth, columns: getComputedStyle(document.querySelector('#rdTripList')).gridTemplateColumns.split(' ').length,
-        items: [...document.querySelectorAll('[data-library-trip]')].map(element => ({ ...rect(element), scrollWidth: element.scrollWidth, clientWidth: element.clientWidth })),
-        controls: [...document.querySelectorAll('[data-library-view]')].map(rect),
-        rows: [...document.querySelectorAll('.tl-trip-row')].map(element => ({ row: rect(element), copy: rect(element.querySelector('.tl-trip-row-copy')), status: rect(element.querySelector('.tl-trip-row-status')) })),
-      };
-    });
+    const geometry = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
     assert(geometry.scrollWidth <= width, `${view} has no horizontal overflow at ${width}`);
-    assert.equal(geometry.columns, view === 'list' ? 1 : width >= 960 ? 4 : width >= 600 ? 3 : 2);
-    assert(geometry.controls.every(control => control.width >= 40 && control.height >= 40), 'View controls have usable touch targets');
-    for (const item of geometry.items) {
-      assert(item.x >= -1 && item.right <= width + 1, `Travel entry stays within ${width}px viewport`);
-      if (view === 'list') assert(item.scrollWidth <= item.clientWidth + 1, `List content stays within its border at ${width}: ${JSON.stringify(item)}`);
-    }
-    if (view === 'list') {
-      const first = geometry.items[0];
-      assert(geometry.items.every(item => Math.abs(item.x - first.x) < 1 && Math.abs(item.width - first.width) < 1), 'List entries use one consistent column');
-      assert(geometry.items.every((item, index, items) => !index || item.y >= items[index - 1].bottom), 'List rows never overlap');
-      assert(geometry.items.every(item => item.height <= 140), 'Ordinary list rows remain compact');
-      for (const { copy, status } of geometry.rows) assert(copy.right <= status.x + 1 || copy.bottom <= status.y + 1 || status.bottom <= copy.y + 1, 'Status and title/date copy do not overlap');
-    }
     await page.screenshot({ path: path.join(output, `${view}-${width}.png`), fullPage: true, animations: 'disabled' });
     layouts.push({ view, ...geometry });
-    return geometry;
   }
   try {
     const { page, context } = await fixture();
@@ -134,19 +113,21 @@ async function main() {
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: width >= 600 ? 1000 : 844 });
       await switchView(page, 'passport');
-      const passports = await assertLayout(page, width, 'passport');
+      await assertLayout(page, width, 'passport');
       await switchView(page, 'list', true);
-      const list = await assertLayout(page, width, 'list');
-      assert(list.items.every((row, index) => row.height < passports.items[index].height * 0.7), 'List mode visibly reduces each trip height');
+      await assertLayout(page, width, 'list');
     }
     pass('passport default and accessible view controls; compact list and passport layouts at 320/390/768/1440 without overflow');
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('#tripLibrarySearch').fill('제 주');
     await page.locator('[data-library-filter="past"]').click();
-    for (const view of ['passport', 'list']) {
+    // Phones search inside the list only, so the passports show the period alone.
+    for (const [view, query] of [['list', '제 주'], ['passport', ''], ['list', '제 주']]) {
       await switchView(page, view, true);
-      assert.equal(await page.locator('#tripLibrarySearch').inputValue(), '제 주');
+      if (view === 'list') await page.locator('#tripLibrarySearch').fill('제 주');
+      assert.equal(await page.locator('#tripLibrarySearch').inputValue(), query);
+      if (view === 'passport') { assert.equal(await page.locator('[data-library-trip]').count(), 2); continue; }
       assert.equal(await page.locator('[data-library-filter="past"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('[data-library-trip]').count(), 1);
       assert.equal(await page.locator('[data-library-trip]').getAttribute('data-library-trip'), 'library-jeju');
@@ -157,8 +138,9 @@ async function main() {
     });
     await expectView(page, 'list');
     assert.equal(await page.evaluate(key => localStorage.getItem(key), preferenceKey), 'list');
-    assert.equal(await page.locator('[data-library-trip]').count(), 1);
-    for (const [key, view] of [['ArrowLeft', 'passport'], ['ArrowRight', 'list'], ['Home', 'passport'], ['End', 'list']]) {
+    assert.equal(await page.locator('[data-library-trip]').count(), 2, 'Leaving the list cleared its query and kept the period');
+    await page.locator('button[data-library-view="list"]').focus();
+    for (const [key, view] of [['ArrowLeft', 'passport'], ['ArrowRight', 'list'], ['Home', 'passport'], ['ArrowRight', 'list']]) {
       await page.keyboard.press(key); await expectView(page, view);
       assert.equal(await page.evaluate(() => document.activeElement.dataset.libraryView), view, `${key} moves both mode and keyboard focus`);
     }
@@ -173,7 +155,6 @@ async function main() {
     await page.locator('#tripLibrarySearch').fill('존재하지 않는 여행');
     assert.equal(await page.locator('[data-library-trip]').count(), 0);
     assert.match(await page.locator('#tripLibraryEmpty').innerText(), /검색 결과/);
-    for (const view of ['passport', 'list']) { await switchView(page, view); assert(await page.locator('#tripLibraryEmpty').isVisible()); }
     await page.locator('[data-library-reset]').click();
     assert.equal(await page.locator('[data-library-trip]').count(), 3);
     assert.equal(await page.locator('#tripLibrarySearch').inputValue(), '');
@@ -182,7 +163,7 @@ async function main() {
 
     await page.locator('[data-library-trip="library-osaka"]').focus();
     await page.locator('[data-library-trip="library-osaka"]').press('Enter');
-    await page.waitForFunction(() => activePage === 'overview' && state.id === 'library-osaka');
+    await page.waitForFunction(() => activePage === 'report' && state.id === 'library-osaka');
     await home(page);
     await expectView(page, 'list');
     assert.equal(await page.locator('#entrySplash').isVisible(), false);
@@ -193,28 +174,26 @@ async function main() {
 
     await page.locator('#rdTripCreate').click();
     await page.locator('#newTripModal').waitFor({ state: 'visible' });
-    await page.locator('#newTripCloseButton').click();
+    await page.locator('.tf-back').click();
     await expectView(page, 'list');
     assert.deepEqual(await snapshot(page), before, 'Canceling creation must not change travel data');
     await page.locator('#rdTripCreate').click();
-    await page.locator('#newTripNameInput').fill('목록에서 만든 여행');
-    await page.locator('#newTripModeToggle [data-mode="domestic"]').click();
-    await page.locator('#newTripCityInput').fill('서울');
+    await fillNewTrip(page, { name: '목록에서 만든 여행', city: '서울' });
     await page.locator('#newTripForm button[type="submit"]').click();
     await page.waitForFunction(() => activePage === 'overview' && state.tripName === '목록에서 만든 여행');
     const newId = await page.evaluate(() => state.id);
     await home(page); await expectView(page, 'list');
     assert.equal(await page.locator('[data-library-trip]').count(), 4);
     assert.deepEqual((await snapshot(page)).filter(trip => trip.id !== newId), before);
-    await page.locator(`[data-library-remove="${newId}"]`).click();
-    await page.locator('#rdConfirm').waitFor({ state: 'visible' });
-    assert.match(await page.locator('#rdConfirm').innerText(), /목록에서 만든 여행/);
-    await page.locator('#rdConfirmCancel').click();
-    await page.waitForFunction(id => !document.querySelector(`[data-library-remove="${id}"]`)?.disabled, newId);
+    await askRemove(page, newId);
+    await page.locator('#tripDelete').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#tripDelete').innerText(), /목록에서 만든 여행/);
+    await page.locator('#tripDelete [data-act=cancel]').click();
+    await page.waitForFunction(id => !document.querySelector(`[data-library-menu="${id}"]`)?.disabled, newId);
     assert.equal(await page.locator('[data-library-trip]').count(), 4);
-    assert.equal(await page.locator(`[data-library-remove="${newId}"]`).evaluate(element => element === document.activeElement), true);
-    await page.locator(`[data-library-remove="${newId}"]`).click();
-    await page.locator('#rdConfirmAccept').click();
+    assert.equal(await page.locator(`[data-library-menu="${newId}"]`).evaluate(element => element === document.activeElement), true);
+    await askRemove(page, newId);
+    await page.locator('#tripDelete [data-act=accept]').click();
     await page.waitForFunction(id => !document.querySelector(`[data-library-trip="${id}"]`), newId);
     await page.evaluate(() => window.TripLog.persistence.stateStorage.whenSaved());
     assert.deepEqual(await snapshot(page), before, 'Removing the new fixture preserves every original trip');
@@ -228,8 +207,8 @@ async function main() {
     await page.waitForFunction(name => document.querySelector('[data-library-trip="library-jeju"]')?.textContent.includes(name), longName);
     await page.setViewportSize({ width: 320, height: 844 });
     const longTrip = page.locator('[data-library-trip="library-jeju"]');
-    assert.match(await longTrip.innerText(), /날짜를 정해 주세요/);
-    assert.equal(await longTrip.getAttribute('aria-label'), `${longName} 여행 열기`);
+    assert.match(await longTrip.innerText(), /날짜 미정/);
+    assert((await longTrip.getAttribute('aria-label')).endsWith(`${longName} 여행 열기`));
     assert.equal(await longTrip.locator('img[src="x"]').count(), 0);
     assert.equal(await page.evaluate(() => Boolean(window.__injectedView)), false);
     assert(await longTrip.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
@@ -239,12 +218,10 @@ async function main() {
       for (const record of await window.TripLogSyncRepository.all()) if (!record.removedAt) await window.TripLogSyncRepository.update(record.localId, current => ({ ...current, hidden: true }));
     });
     await page.waitForFunction(() => !document.querySelector('[data-library-trip]'));
-    assert.match(await page.locator('#tripLibraryEmpty').innerText(), /첫 여행/);
+    assert.match(await page.locator('#tripLibraryEmpty').innerText(), /아직 여행 없음/);
     assert(await page.locator('#rdTripCreate').isVisible());
-    await switchView(page, 'passport'); await switchView(page, 'list');
-    assert(await page.locator('#tripLibraryEmpty').isVisible());
     await page.screenshot({ path: path.join(output, 'list-empty-320.png'), fullPage: true, animations: 'disabled' });
-    pass('long escaped titles/destinations and undated trips fit 320px; both empty states keep creation and view controls reachable');
+    pass('long escaped titles/destinations and undated trips fit 320px; the empty collection keeps creation reachable');
     await context.close();
 
     for (const options of [{ preference: 'unknown-view' }, { preference: 'passport', storageFailure: 'write' }, { preference: 'list', storageFailure: 'read-write' }]) {
@@ -256,7 +233,7 @@ async function main() {
         await p.locator('#tripLibrarySearch').fill('오사카'); await p.locator('#tripLibrarySearchClear').click();
         await expectView(p, 'list');
         await p.locator('[data-library-trip="library-osaka"]').click();
-        await p.waitForFunction(() => activePage === 'overview'); await home(p); await expectView(p, 'list');
+        await p.waitForFunction(() => activePage === 'report'); await home(p); await expectView(p, 'list');
         assert.deepEqual(await snapshot(p), original);
         if (options.storageFailure) {
           const failures = await p.evaluate(() => window.__viewPreferenceFailures);

@@ -1,6 +1,13 @@
 'use strict';
 const { parseArgs } = require('node:util');
 const { fail } = require('./errors');
+const { scripts } = require('../../package.json');
+const testScripts = new Map([['all', 'test']]);
+for (const script of Object.keys(scripts)) {
+  if (script.startsWith('test:') && script !== 'test:all') {
+    testScripts.set(script.slice('test:'.length), script);
+  }
+}
 const booleans = ['help', 'version', 'json', 'dry-run', 'overwrite', 'in-place', 'archived', 'unchecked', 'demo', 'plain', 'no-color'];
 const strings = ['profile', 'source', 'store', 'trip', 'id', 'file', 'data', 'out', 'query', 'email', 'url', 'key', 'name', 'country', 'country-code', 'city', 'mode', 'start', 'end', 'date', 'time', 'end-time', 'place', 'location', 'category', 'description', 'amount', 'foreign-amount', 'currency', 'exchange-rate', 'exchange-base', 'payment-date', 'payment-method', 'payer', 'note', 'memo', 'theme', 'theme-subtype', 'trans', 'duration', 'cost', 'sync-expense', 'individual-spent', 'checked', 'target', 'placement', 'type', 'title', 'reference', 'end-date', 'arrival-date', 'transport-kind', 'from', 'to', 'text', 'role', 'user', 'token', 'sequence', 'format', 'timezone', 'suite', 'port', 'message'];
 const camel = name => name.replace(/-([a-z])/g, (_, character) => character.toUpperCase());
@@ -85,7 +92,29 @@ function help(group) {
   ].join('\n');
   const lines = ['TripLOG CLI — 여행 데이터와 개발 작업', '', '사용: triplog <영역> <명령> [옵션]', '또는 npm run cli -- <영역> <명령> [옵션]', ''];
   for (const [name, actions] of Object.entries(commands)) if (!group || name === group) lines.push(`${name.padEnd(14)} ${actions.join(' | ') || (name === 'ui' ? '대화형 터미널 메뉴 (--demo 체험, --plain 번호 메뉴)' : '<trip|itinerary|expense|packing|companion|reservation|settlement>')}`);
-  lines.push('', '공통 옵션:', '  --json                        기계가 읽을 수 있는 JSON 출력', '  --profile <이름>               연결 프로필 (기본 default)', '  --source cloud|file            데이터 원본 (기본 cloud, --store 사용 시 file)', '  --trip <ID> --id <항목ID>       변경할 여행·항목을 명시', '  --file <JSON|-> / --data <JSON> 복잡한 입력; -는 표준입력', '  --dry-run                      변경 내용 확인 (데이터 저장 안 함)', '  --store <JSON>                 파일 모드 입력', '  --out <새파일> / --in-place     파일 모드 저장 대상', '  --overwrite                    명시한 출력 파일 덮어쓰기', '', '기본 입력: --name --start --end --country --country-code --city --mode', '일정: --date --time --end-time --place --memo --trans --duration --cost --sync-expense true|false', '지출: --date --category --description --amount --currency --foreign-amount --exchange-rate --exchange-base --payer', '기타: --checked true|false --target <ID> --placement before|after --text <내용>', '리포트: --format json|csv|html|pdf|ics --type full|expense|itinerary --out <파일>', '개발: dev test --suite all|source|sync|browser|edge|maps|order|print|offline|cli', '배포: dev deploy plan/run/status; run에는 --files <경로> (반복), --message <메시지>', '', 'triplog schema <영역>으로 JSON 필드를 확인할 수 있습니다.', '파일 모드는 원본을 자동 덮어쓰지 않습니다. 서버 모드는 브라우저의 미전송·비공개 데이터에 접근하지 않습니다.', '자동화 인증: TRIPLOG_ACCESS_TOKEN. 연결 설정: TRIPLOG_URL, TRIPLOG_PUBLISHABLE_KEY.', '사용 안내: docs/cli.md');
+  lines.push(
+    '', '공통 옵션:',
+    '  --json                        기계가 읽을 수 있는 JSON 출력',
+    '  --profile <이름>               연결 프로필 (기본 default)',
+    '  --source cloud|file            데이터 원본 (기본 cloud, --store 사용 시 file)',
+    '  --trip <ID> --id <항목ID>       변경할 여행·항목을 명시',
+    '  --file <JSON|-> / --data <JSON> 복잡한 입력 (-는 표준입력)',
+    '  --dry-run                      변경 내용 확인 (데이터 저장 안 함)',
+    '  --store <JSON>                 파일 모드 입력',
+    '  --out <새파일> / --in-place     파일 모드 저장 대상',
+    '  --overwrite                    명시한 출력 파일 덮어쓰기',
+    '', '기본 입력: --name --start --end --country --country-code --city --mode',
+    '일정: --date --time --end-time --place --memo --trans --duration --cost --sync-expense true|false',
+    '지출: --date --category --description --amount --currency --foreign-amount --exchange-rate --exchange-base --payer',
+    '기타: --checked true|false --target <ID> --placement before|after --text <내용>',
+    '리포트: --format json|csv|html|pdf|ics --type full|expense|itinerary --out <파일>',
+    `개발: dev test --suite ${[...testScripts.keys()].join('|')}`,
+    '배포: dev deploy plan/run/status (run에는 --files <경로>를 반복 지정하고 --message <메시지>를 입력)',
+    '', 'triplog schema <영역>으로 JSON 필드를 확인할 수 있습니다.',
+    '파일 모드는 원본을 자동 덮어쓰지 않습니다. 서버 모드는 브라우저의 미전송·비공개 데이터에 접근하지 않습니다.',
+    '자동화 인증: TRIPLOG_ACCESS_TOKEN. 연결 설정: TRIPLOG_URL, TRIPLOG_PUBLISHABLE_KEY.',
+    '사용 안내: docs/cli.md',
+  );
   return lines.join('\n');
 }
-module.exports = { parse, help, commands, validateOptions };
+module.exports = { parse, help, commands, validateOptions, testScripts };

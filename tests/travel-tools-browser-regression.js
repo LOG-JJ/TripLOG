@@ -1,192 +1,65 @@
 'use strict';
-// Browser plugin is not available; use the project's isolated Playwright fixture.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {launchBrowser,waitForApp,stopServer,blockExternalRequests}=require('./helpers/browser-fixture');
-const {artifactDirectory}=require('../scripts/helpers/artifact-output');
-const {createExperiencePreview}=require('../scripts/preview-companion-experience');
-async function main(){
-  const out=artifactDirectory('travel-tools'),server=createExperiencePreview({now:'2026-11-03T04:05:00Z'});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const origin=`http://127.0.0.1:${server.address().port}`,browser=await launchBrowser(),errors=[];
-  try{
-    const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block',acceptDownloads:true,reducedMotion:'reduce'});await blockExternalRequests(context,origin);
-    const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(`${origin}/Travel?page=travel&travelTab=tools&trip=companion-experience-fixture`);await waitForApp(page);await page.locator('.ct-tools-grid').waitFor();
-    const dialog=page.locator('#ctToolDialog'),open=async tool=>{await page.locator(`.ct-tools-grid [data-tool-action="${tool}"]`).click();await dialog.waitFor({state:'visible'});},close=async()=>{await dialog.locator('.ct-close').click();await dialog.waitFor({state:'hidden'});};
-    const set=async(id,value)=>page.evaluate(({id,value})=>{const field=document.getElementById(id);field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));},{id,value});
-    const fits=async()=> {
-      const result=await dialog.evaluate(node=>{
-        const {left,right,top,bottom}=node.getBoundingClientRect();
-        const body=node.querySelector('.ct-body');
-        return {inViewport:left>=0&&right<=innerWidth&&top>=0&&bottom<=innerHeight,
-          noOverflow:[node,body].every(element=>element.scrollWidth<=element.clientWidth+1)};
-      });
-      assert.deepEqual(result,{inViewport:true,noOverflow:true});
-    };
-    const capture=async tool=>{
-      await fits();
-      await page.locator('.toss-toast.show').waitFor({state:'hidden'});
-      await dialog.screenshot({path:path.join(out,tool+'-390.png')});
-    };
-    const checkSunLengths=async()=>{
-      const halves=dialog.locator('.ct-sun-lengths > div');
-      await halves.first().waitFor();
-      assert.deepEqual(await halves.locator('dt').allTextContents(),['낮 길이','밤 길이']);
-      assert.equal(await halves.locator('dt > .ph-sun').count(),1);
-      assert.equal(await halves.locator('dt > .ph-moon').count(),1);
-      const lengths=await halves.locator('dd').allTextContents();
-      const total=lengths.reduce((sum,value)=>{
-        const [,hours,minutes]=/^(\d+)시간 (\d+)분$/.exec(value);
-        return sum+Number(hours)*60+Number(minutes);
-      },0);
-      assert.equal(total,24*60);
-      const geometry=await halves.evaluateAll(cells=>cells.map((cell,index)=>{
-        const frame=cell.getBoundingClientRect();
-        const label=cell.querySelector('dt').getBoundingClientRect();
-        const duration=cell.querySelector('dd').getBoundingClientRect();
-        const style=getComputedStyle(cell);
-        const palette=document.createElement('span').style;
-        palette.color=style.getPropertyValue(index===0?'--rd-pink':'--rd-blue');
-        return {width:frame.width,fits:label.right<=duration.left&&duration.right<=frame.right,
-          oneLine:label.top===duration.top,colorMatches:style.backgroundColor===palette.color};
-      }));
-      assert(Math.abs(geometry[0].width-geometry[1].width)<1);
-      assert(geometry.every(half=>half.fits&&half.oneLine&&half.colorMatches));
-    };
-    const checkSunChart=async()=>{
-      const chart=dialog.locator('.ct-sun-arc');
-      await chart.waitFor();
-      const fits=await chart.evaluate(node=>{
-        const events=[...node.querySelectorAll('.ct-arc-event')];
-        const labels=events.map(event=>event.querySelector('.ct-arc-event-label').getBBox());
-        const boxes=events.map(event=>event.querySelector('.ct-arc-callout').getBBox());
-        return boxes[0].x+boxes[0].width<boxes[1].x&&labels.every((label,index)=>
-          label.x>=boxes[index].x&&label.x+label.width<=boxes[index].x+boxes[index].width);
-      });
-      assert(fits);
-    };
-    const appYellow=async selector=>{
-      const style=await dialog.locator(selector).evaluate(node=>{
-        const panel=getComputedStyle(node);
-        const button=getComputedStyle(node.closest('dialog').querySelector('.ct-footer .ex-primary'));
-        return {appFill:panel.backgroundColor===button.backgroundColor,appBorder:panel.borderTopColor===button.borderTopColor,
-          appShadow:panel.boxShadow===button.boxShadow,backgroundImage:panel.backgroundImage};
-      });
-      assert.deepEqual(style,{appFill:true,appBorder:true,appShadow:true,backgroundImage:'none'});
-    };
-    assert.equal(await page.locator('.ct-tool').count(),7);
-    assert.deepEqual(await page.locator('.ct-tool-group h2').allTextContents(),['여행 준비','현지에서']);
-    await page.screenshot({path:path.join(out,'main-390.png')});
+// Travel tools: what each one works out, what it writes to the trip, and what
+// stays on this device. Isolated fixtures; no live data.
+const assert = require('node:assert/strict'), fs = require('node:fs');
+const { launchBrowser, seedTrip, blockExternalRequests, startServer, stopServer, waitForApp } = require('./helpers/browser-fixture');
+const stop = (id, date, time, endTime, place, theme, extra = {}) => ({ id, date, time, endTime, place, location: place, theme, memo: '', trans: 'none', transits: [], duration: 0, cost: 0, createdAt: 1, ...extra });
+const seed = () => ({ id: 'tools-fixture', tripName: '도구 검증', country: '일본', countryCode: 'JP', city: '도쿄', travelMode: 'overseas', currencyCode: 'JPY', currencySymbol: '¥', currencyUnit: '엔', exchangeBase: 100, exchangeRate: 950, exchangeRateSource: '수동 입력', startDate: '2026-11-02', endDate: '2026-11-04',
+  companions: [{ id: 'c1', name: '지민', individualSpent: 0 }], packingList: [{ id: 'p1', name: '여권', checked: true }, { id: 'p2', name: '우산', checked: false }, { id: 'p3', name: '상비약', checked: false }],
+  travelCompanion: { timeZone: 'Asia/Tokyo', reservations: [{ id: 'home', type: 'transport', transportKind: 'flight', title: '귀국', from: 'NRT', to: 'ICN', date: '2026-11-04', time: '13:10', endTime: '15:40', reference: 'ZG9999', status: 'confirmed' }] },
+  itineraryItems: [stop('a', '2026-11-03', '10:00', '11:00', '메이지 신궁', 'sightseeing', { voucherCode: 'SECRET-1' }), stop('b', '2026-11-03', '16:00', '17:00', '시부야', 'shopping', { trans: 'transit', duration: 30, transits: [{ id: 't', trans: 'subway', duration: 30, lineName: '긴자선', cost: 210 }] }), stop('c', '2026-11-04', '18:00', '19:00', '공원', 'sightseeing', { trans: 'transit', duration: 20, transits: [{ id: 'u', trans: 'bus', duration: 20, lineName: '64', cost: 300 }] })],
+  entries: [{ id: 'gift', date: '2026-11-03', paymentDate: '2026-11-03', category: '쇼핑', description: '백화점', amount: 38000, foreignAmount: 4000, currency: 'JPY', exchangeRate: 950, exchangeBase: 100, mode: 'overseas', paymentMethod: 'card', payerKey: 'leader', note: '', createdAt: 1 }], settlement: {} });
 
-    await open('packing');
-    await capture('packing');
-    const unfinished=dialog.getByRole('button',{name:'남은 항목'});
-    await unfinished.click();
-    assert.equal(await dialog.locator('.ct-packing-list input:checked').count(),0);
-    await appYellow('[data-filter=remaining]');
-    await dialog.getByRole('button',{name:'전체',exact:true}).click();
-    await page.locator('[data-tt-packing="pack-3"]').check();await page.waitForFunction(()=>state.packingList.find(row=>row.id==='pack-3').checked);
-    await page.locator('#ttPackingAdd input').fill('교통패스');await page.locator('#ttPackingAdd button').click();await page.waitForFunction(()=>state.packingList.some(row=>row.name==='교통패스'));await close();
+async function main() {
+  const { server, origin } = await startServer(), browser = await launchBrowser();
+  try {
+    await Promise.all([390, 1440].map(async width => {
+      const context = await browser.newContext({ serviceWorkers: 'block', hasTouch: width < 768, reducedMotion: 'reduce', acceptDownloads: true, viewport: { width, height: 900 }, timezoneId: 'Asia/Seoul' }); context.setDefaultTimeout(8000);
+      await seedTrip(context, { origin, user: { id: '00000000-0000-4000-8000-000000000098', email: 'tools@example.test' }, expiry: Math.floor(Date.now() / 1000) + 3600, seed: seed(), marker: `tools-${width}` }); await blockExternalRequests(context, origin);
+      const page = await context.newPage(), errors = []; page.on('pageerror', error => errors.push(error.stack)); await page.clock.setFixedTime(new Date('2026-11-03T15:25:00+09:00'));
+      const root = '#travelPage-sketch', text = selector => page.innerText(`${root} ${selector || ''}`), data = () => page.evaluate(() => JSON.parse(JSON.stringify(state))), open = async id => { await page.evaluate(id => TripLog.features.travelCompanion.tools.open(id), id); await page.locator(`[data-key="tool-${id || 'bag'}"]`).waitFor(); }, tap = selector => page.click(`${root} ${selector}`), saved = () => page.waitForFunction(() => !document.querySelector('#toolForm[open]')), form = async values => { for (const [key, value] of Object.entries(values)) await page.fill(`#toolForm-${key}`, value); await page.click('#toolForm [data-act=save] >> nth=0'); await saved(); };
+      await page.goto(`${origin}/Travel?page=travel&travelTab=tools&travelTool=ToolCurrency`); await waitForApp(page); await page.locator('[data-key="tool-ToolCurrency"]').waitFor();
 
-    await open('timezone');
-    assert.equal(await dialog.locator('.ct-zone-clock').innerText(),'13:05');
-    assert.equal(await dialog.locator('.ct-zone-offset .ct-badge').innerText(),'UTC+09:00');
-    await appYellow('.ct-note');
-    await capture('timezone');
-    await set('ctZone','Europe/London');await page.locator('#ctZoneSave').click();await dialog.waitFor({state:'hidden'});await page.waitForFunction(()=>state.travelCompanion.timeZone==='Europe/London');
+      /* The calculator follows the trip's own rate and hands over to an expense. */
+      for (const key of ['2', '4', '00']) await tap(`[data-act=cur-key][data-value="${key}"]`); assert.match(await text(), /22,800/); await tap('[data-act=cur-key][data-value=split]'); assert.match(await text(), /11,400/);
+      await tap('[data-act=cur-spend]'); await page.fill('#expenseName', '간식'); await page.locator('#expenseEditor [data-act=save], #moneyPage aside [data-act=save]').first().click(); await page.waitForFunction(() => state.entries.length === 2); const snack = (await data()).entries.find(row => row.description === '간식'); assert.deepEqual([snack.foreignAmount, snack.amount, snack.currency], [1200, 11400, 'JPY']);
 
-    await open('calendar');
-    assert.equal(await dialog.locator('#ctCalendarDateField').isVisible(),false);
-    assert(await dialog.locator('.ct-calendar-day').count()>1);
-    await capture('calendar');
-    await dialog.locator('[name=ctCalendarRange][value=day]').check();await set('ctCalendarDate','2026-11-03');
-    assert(await dialog.locator('#ctCalendarDateField').isVisible());
-    assert.equal(await dialog.locator('.ct-calendar-day h3 time').getAttribute('datetime'),'2026-11-03');
-    const pending=page.waitForEvent('download');await page.locator('[data-tool-action=calendar-save]').click();const file=await pending,ics=fs.readFileSync(await file.path(),'utf8');assert.equal((ics.match(/BEGIN:VEVENT/g)||[]).length,4);assert.match(ics,/BEGIN:VCALENDAR/);
-    assert.equal(await dialog.locator('.ct-file span').innerText(),file.suggestedFilename());await close();
+      /* A tool has its own address: Back leaves it, a reload keeps it. */
+      await open(''); await tap('[data-act=tool][data-id=Packing] >> nth=0'); await page.waitForURL(/travelTool=Packing/); await page.goBack(); await page.locator('[data-key="tool-bag"]').waitFor(); assert.doesNotMatch(page.url(), /travelTool/); await page.goForward(); await page.locator('[data-key="tool-Packing"]').waitFor();
+      await tap('[data-act=pack-check][data-id=p2]'); await page.waitForFunction(() => state.packingList.find(row => row.id === 'p2').checked); await page.fill('#toolPackName', '필름'); await page.press('#toolPackName', 'Enter'); await page.waitForFunction(() => state.packingList.some(row => row.name === '필름'));
+      const film = (await data()).packingList.find(row => row.name === '필름').id; await tap(`[data-act=pack-edit][data-id="${film}"]`); await page.click('#toolForm [data-act=set][data-value="companion:c1"]'); await page.click('#toolForm [data-act=set][data-value=yes]'); await form({ note: '기내 휴대' }); await tap('[data-act=pack-only][data-value=buy]'); assert.equal(await page.locator(`${root} [data-pack]`).count(), 1); await tap('[data-act=pack-only][data-value=all]');
+      await page.locator(`${root} [data-pack="${film}"] [data-pack-grip]`).focus(); await page.keyboard.press('Alt+ArrowUp'); await page.waitForFunction(id => { const list = state.packingList.map(row => row.id); return list.indexOf(id) < list.indexOf('p3'); }, film); await page.reload(); await waitForApp(page); await page.locator('[data-key="tool-Packing"]').waitFor(); const kept = (await data()).packingList.find(row => row.id === film); assert.deepEqual([kept.owner, kept.buy, kept.note, kept.checked], ['companion:c1', true, '기내 휴대', false]);
+      await tap('[data-act=pack-edit][data-id=p3]'); await page.click('#toolForm [data-act=remove]'); await page.waitForFunction(() => !state.packingList.some(row => row.id === 'p3')); await page.locator('.toss-toast button').first().click(); await page.waitForFunction(() => state.packingList.some(row => row.name === '상비약'));
 
-    await open('sun');await set('ctSunDate','2026-11-03');
-    await dialog.locator('.ct-arc-label').waitFor();
-    assert.equal(await dialog.locator('.ct-arc-label').textContent(),'13:05');
-    const sunZone=dialog.locator('.ct-sun-panel .ct-sun-zone span:last-child');
-    assert.equal(await sunZone.textContent(),'Asia/Tokyo');
-    await checkSunLengths();
-    const suncheon=await dialog.locator('#ctSunCity option').filter({hasText:'순천'}).getAttribute('value');
-    await set('ctSunCity',suncheon);
-    await dialog.locator('.ct-sun-panel').getByText('Asia/Seoul',{exact:true}).waitFor();
-    const chart=dialog.locator('.ct-sun-arc');
-    assert.deepEqual(await chart.locator('.ct-arc-event-label').allTextContents(),['일출 06:53','일몰 17:36']);
-    assert.deepEqual(await chart.locator('.ct-arc-tick').allTextContents(),['06:00','09:00','12:00','15:00','18:00']);
-    const markerX=Number(await chart.locator('.ct-arc-marker').getAttribute('cx'));
-    const noon=Number(await chart.getByText('12:00',{exact:true}).getAttribute('x'));
-    const three=Number(await chart.getByText('15:00',{exact:true}).getAttribute('x'));
-    assert(Math.abs(markerX-(noon+(three-noon)*65/180))<.01);
-    assert(await sunZone.evaluate(node=>{
-      const zone=node.getBoundingClientRect();
-      const panel=node.closest('.ct-sun-panel');
-      const {left,right,top}=panel.getBoundingClientRect();
-      return zone.top>=top&&zone.bottom<=panel.querySelector('.ct-sun-arc').getBoundingClientRect().top
-        &&zone.left>=(left+right)/2&&zone.right<=right&&getComputedStyle(node).color===getComputedStyle(panel).color;
+      /* Bags are shared; the code that opens the locker is not. */
+      await open('Locker'); await tap('[data-act=bag-new] >> nth=0'); await form({ spot: 'B2-17', where: '도쿄역 지하 1층', what: '쇼핑백', count: '3', price: '800', code: '4821' }); assert.match(await text(), /B2-17[\s\S]*¥800/); assert.doesNotMatch(await text(), /4821/); await tap('[data-act=bag-code]'); assert.match(await text(), /4821/);
+      let share = (await data()).settlement.customShares; const bag = Object.entries(share).find(([key]) => key.startsWith('tool:locker:'))[1]; assert.deepEqual([bag.spot, bag.count, bag.price, bag.coin], ['B2-17', 3, 800, 'JPY']); assert(!JSON.stringify(await data()).includes('4821'), 'the code stays on this device'); await tap('[data-act=bag-done]'); await page.waitForFunction(() => Object.entries(state.settlement.customShares).some(([key, row]) => key.startsWith('tool:locker:') && row.done)); assert.match(await text(), /맡긴 짐 없음/);
+      await open('TransitCard'); await tap('[data-act=card-edit]'); await form({ balance: '100' }); assert.match(await text(), /¥200 부족/); await tap('[data-act=card-add] >> nth=0'); assert.equal(await page.inputValue('#toolForm-amount'), '1000'); await page.click('#toolForm [data-act=set][data-value=no]'); await page.click('#toolForm [data-act=save]'); await saved(); await page.waitForFunction(() => state.settlement.customShares['tool:card:leader'].balance === 1100); assert.equal((await data()).entries.length, 2);
+
+      /* Coins, tips and refunds. */
+      await open('CoinPurse'); for (const value of [500, 100, 100, 50, 10, 5, 1]) await tap(`[data-act=coin][data-value="${value}"][data-step="1"]`); await page.fill('#toolCoinPrice', '665'); assert.match(await text(), /5개/); await tap('[data-act=coin-paid]'); assert.match(await text(), /지갑\s*¥101/);
+      await open('ToolTip'); await tap('[data-act=goto][data-id=US]'); await page.fill('#toolTipBill', '84'); assert.match(await text(), /\$15\.12[\s\S]*\$99\.12[\s\S]*\$49\.56/); await tap('[data-act=tip-rate][data-value=own]'); await page.fill('#toolTipOwn', '10'); assert.match(await text(), /\$92\.40/); await page.evaluate(() => TripLog.features.travelCompanion.toolsStore.keep({ place: 'trip' }));
+      await open('TaxFree'); assert.match(await text(), /¥1,000 부족/); await tap('[data-act=tax-plan]'); await page.waitForFunction(() => state.itineraryItems.some(item => item.place === '세금 환급' && item.date === '2026-11-04'));
+
+      /* The way: a leg of the plan, an alarm that rings, the airport counted back. */
+      await open('StopAlarm'); assert.match(await text(), /공원/); await tap('[data-act=ride-lead][data-value="5"]'); await tap('[data-act=ride-alarm]'); const at = await page.evaluate(() => TripLog.features.travelCompanion.toolsStore.alarmOf('ride').at), want = Date.parse('2026-11-04T18:00:00+09:00'); assert(at < want && at > Date.parse('2026-11-03T15:25:00+09:00'), new Date(at).toISOString());
+      await page.clock.setFixedTime(new Date(at + 1000)); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.locator('#toolAlarm[open]').waitFor(); await page.click('#toolAlarm [data-act=close] >> nth=0'); await page.clock.setFixedTime(new Date('2026-11-03T15:25:00+09:00'));
+      await open('AirportTime'); assert.match(await text(), /10:25/); await page.locator('#toolAirSpare').evaluate(node => { node.value = '120'; node.dispatchEvent(new Event('input', { bubbles: true })); }); assert.match(await text(), /10:10/);
+
+      /* Looking up. */
+      await open('ToolTime'); assert.match(await text(), /런던[\s\S]*6:25[\s\S]*뉴욕[\s\S]*1:25/); await open('ToolUnits'); await tap('[data-act=goto], [data-act=unit-kind][data-value=temp]'); await page.fill('#toolUnit1', '68'); assert.equal(await page.inputValue('#toolUnit0'), '20'); await tap('[data-act=unit-kind][data-value=distance]'); await page.fill('#toolUnit0', '10'); assert.equal(await page.inputValue('#toolUnit1'), '16.09');
+      await open('ToolSun'); await page.waitForFunction(() => /16:4\d/.test(document.querySelector('#travelPage-sketch').innerText)); await open('CarryOn'); await page.fill('#toolCarry', '30000mah'); assert.match(await text(), /111 Wh[\s\S]*승인 필요/); await page.fill('#toolCarry', '육포'); assert.match(await text(), /반입 금지/);
+      await open('ToolWifi'); await page.fill('#toolWifiName', 'Hotel-Guest'); await page.fill('#toolWifiKey', 'sample-only'); await page.locator(`${root} [aria-label="Wi-Fi 연결 QR"]`).waitFor(); await open('ToolTime'); await open('ToolWifi'); assert.equal(await page.inputValue('#toolWifiKey'), '');
+
+      /* The calendar file rings half an hour ahead and hides booking codes. */
+      await open('ToolCalendar'); await tap('[data-act=cal-to][data-value=file]'); const take = async () => { const waiting = page.waitForEvent('download'); await tap('[data-act=cal-out]'); return fs.readFileSync(await (await waiting).path(), 'utf8'); }, file = await take(); assert.match(file, /TRIGGER:-PT30M/); assert.doesNotMatch(file, /SECRET-1/); await tap('[data-act=cal-set][data-value=codes]'); assert.match(await take(), /SECRET-1/);
+
+      /* Pins are kept for this device. */
+      await open(''); await tap('[data-act=arrange]'); await tap('[data-act=pin][data-id=ToolWifi], [data-pin=ToolWifi]'); await tap('[data-act=arrange-done]'); await page.reload(); await waitForApp(page); await page.locator('[data-key="tool-bag"]').waitFor(); assert(await page.evaluate(wide => TripLog.features.travelCompanion.toolsStore.get()[wide ? 'wide' : 'pins'].includes('ToolWifi'), width > 1000));
+      for (const id of ['', 'StopAlarm', 'ToolCurrency', 'AirportTime', 'ToolUnits']) { await open(id); const [all, room] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); assert(all <= room, `${id || 'bag'} fits ${width}`); }
+      assert.deepEqual(errors, []); await context.close();
     }));
-    await checkSunChart();
-    await capture('sun');
-    await chart.screenshot({path:path.join(out,'sun-chart-390.png')});
-    await set('ctSunDate','2026-11-04');
-    await chart.locator('.ct-arc-label').waitFor({state:'detached'});
-    await checkSunChart();
-    await close();
-
-    await open('time');await set('ctTimeFrom','Asia/Seoul');await set('ctTimeTo','America/New_York');await set('ctTimeDate','2026-11-03');await set('ctTimeClock','09:00');
-    assert.match(await page.locator('#ctTimeResult').innerText(),/11\.2.*\(월\)/s);assert.match(await page.locator('#ctTimeResult').innerText(),/19:00/);
-    assert.equal(await dialog.locator('[data-rollover]').innerText(),'전날');
-    await appYellow('[data-rollover]');
-    await capture('time');await close();
-
-    await open('wifi');await page.locator('#ctWifiSsid').fill('한글 카페');await page.locator('#ctWifiPassword').fill('password1');await page.locator('[form=ctWifiForm]').click();await page.locator('#ctWifiQr svg').waitFor();
-    assert.equal(await dialog.locator('#ctWifiQr strong').innerText(),'한글 카페');
-    await capture('wifi');
-    await dialog.locator('#ctWifiSsid').fill('다른 네트워크');
-    assert.equal(await dialog.locator('#ctWifiQr svg').count(),0);
-    await set('ctWifiSecurity','nopass');
-    assert(await dialog.locator('#ctWifiPassword').isDisabled());
-    await close();
-    await open('wifi');assert.equal(await page.locator('#ctWifiPassword').inputValue(),'');assert.equal(await page.locator('#ctWifiQr svg').count(),0);await close();
-    await open('units');await set('ctUnitCountry','US');await page.locator('#ctUnitValue').fill('68');assert.match(await page.locator('#ctUnitResult').innerText(),/20.*°C/s);await page.locator('[data-tool-action=unit-swap]').click();await page.locator('#ctUnitValue').fill('-40');assert.match(await page.locator('#ctUnitResult').innerText(),/-40.*°F/s);
-    await dialog.getByRole('button',{name:'거리'}).click();
-    await dialog.locator('#ctUnitValue').fill('10');
-    assert.match(await dialog.locator('#ctUnitResult').innerText(),/16\.0934.*km/s);
-    await appYellow('#ctUnitResult');
-    await capture('units');await close();
-    // Model/controller changes must also work on a viewer's expense-edit allocation.
-    await page.evaluate(async()=>{await window.TripLogSyncRepository.update(state.id,record=>({...record,role:'viewer'}));window.TripLog.features.redesign.workspace.navigate('budget');startEdit(findEntry('food'));});
-    await page.locator('#rdExpenseEditor').waitFor({state:'visible'});if(!await page.locator('#exAllocation').isVisible())await page.locator('#rdExpenseMemo>summary').click();
-    await page.locator('#exAllocation [data-allocation-mode=amount]').click();const split=page.locator('#exAllocation [data-split-key]');await split.nth(0).fill('20000');await split.nth(1).fill('19000');
-    assert(await page.locator('#rdExpenseSubmit').isEnabled());await page.locator('#rdExpenseSubmit').click();await page.locator('#rdExpenseEditor').waitFor({state:'hidden'});
-    await page.waitForFunction(()=>state.settlement.itemSplits['current:food']?.shares.leader===20000);
-    await page.evaluate(async()=>{await window.TripLogSyncRepository.update(state.id,record=>({...record,role:'owner'}));window.TripLog.features.redesign.workspace.navigate('overview');});
-    for(const count of [3,4,5,6]){
-      await page.evaluate(count=>{state.entries=['교통','식비','숙소','관광','쇼핑','기타'].slice(0,count).map((category,index)=>({id:'grid-'+index,category,amount:1000,date:state.startDate,description:category}));render();},count);
-      const rows=await page.locator('.tc-category-list li').evaluateAll(nodes=>Object.values(nodes.reduce((groups,node)=>{const y=Math.round(node.getBoundingClientRect().top);groups[y]=(groups[y]||0)+1;return groups;},{})));
-      assert.deepEqual(rows,count===3?[3]:count===4?[2,2]:count===5?[3,2]:[3,3]);
-    }
-    await page.locator('.toss-toast.show').waitFor({state:'hidden'});
-    for(const width of [320,640,641,1440]){
-      await page.setViewportSize({width,height:900});await page.evaluate(()=>window.TripLog.features.travelCompanion.workspace.open('tools'));
-      assert(await page.locator('.ct-tools-grid').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
-      const top=await page.locator('.ct-tool-group').evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().top));
-      assert.equal(top[0]===top[1],width>640);
-      await page.screenshot({path:path.join(out,`main-${width}.png`)});
-      for(const tool of ['packing','timezone','calendar','sun','time','wifi','units']){
-        await open(tool);await fits();
-        if(tool==='sun'){
-          await checkSunLengths();
-          await checkSunChart();
-          if(width===320||width===1440)await dialog.screenshot({path:path.join(out,`sun-${width}.png`)});
-        }
-        await close();
-      }
-    }
-    assert.deepEqual(errors,[]);fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify({ok:true,origin,viewports:[320,390,640,641,1440],checks:['seven tools','TripLOG yellow palette','packing filter and save','timezone clock and save','grouped and filtered ICS','solar marker and day/night lengths','date/time rollover','Wi-Fi QR and clear on edit and close','unit direction','viewer split save','category count 3/4/5/6'],errors},null,2));
-    console.log(`PASS tools browser + member allocation + category grids: ${out}`);await context.close();
-  }finally{await browser.close();await stopServer(server);}
+    console.log('PASS travel tools: rates and expenses, own address, packing fields and order, lockers with a local code, cards, coins, tips, refunds, alarms, airport, clocks, units, sun, carry-on, Wi-Fi, calendar file and pins at 390 and 1440px.');
+  } finally { await browser.close(); await stopServer(server); }
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+main().catch(error => { console.error(error); process.exitCode = 1; });

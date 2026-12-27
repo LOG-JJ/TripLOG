@@ -1,4 +1,3 @@
-let itineraryReorderPending = false;
 const itineraryCopiesPending = new Set();
 const stayBackfillsPending = new Set();
 const stayBackfillFailures = new Map();
@@ -20,21 +19,9 @@ async function copyItineraryImmediately(id) {
   let items = [...previous, copy];
   if (window.TripLogItineraryOrder.rank(source) !== null) items = window.TripLogItineraryOrder.move(items, copy.id, source.id, 'after').items;
   itineraryCopiesPending.add(id);
-  state.itineraryItems = items;
   try {
-    if (!await saveAndRender()) {
-      if (state.id === tripId) {
-        state.itineraryItems = state.itineraryItems.filter(item => item.id !== copy.id).map(item => {
-          const staged = items.find(row => row.id === item.id), original = previous.find(row => row.id === item.id);
-          return original && window.TripLogSyncModel.equal(item, staged) ? original : item;
-        });
-        render();
-      }
-      showToast('일정 복사를 저장하지 못했어요. 상단 저장 상태를 확인해 주세요.'); return;
-    }
-    if (state.id !== tripId) return;
-    showToast('일정을 복사했어요.');
-    [...els.itineraryList.querySelectorAll('[data-itinerary-action="copy"]')].find(button => button.dataset.id === id)?.focus({ preventScroll: true });
+    if (!await window.TripLog.persistence.changes.save({ itineraryItems: items }, { title: itineraryPlaceLabel(copy), note: '일정 복사', icon: 'copy', tone: 'sky' }) || state.id !== tripId) return;
+    document.querySelector(`#itineraryPage [data-focus="${CSS.escape(copy.id)}"]`)?.focus({ preventScroll: true });
   } finally { itineraryCopiesPending.delete(id); }
 }
 
@@ -57,30 +44,10 @@ function backfillReservationStays() {
         const added = new Set(latest.addedIds);
         state.itineraryItems = state.itineraryItems.filter(item => !added.has(item.id));
         stayBackfillFailures.set(tripId, signature);
-        render(); showToast('숙소 기본 일정을 저장하지 못했어요. 상단 저장 상태를 확인해 주세요.');
+        render(); window.TripLog.ui.toast.show({ title: '숙소 일정 저장 실패', note: '저장 상태 확인', icon: 'alert', tone: 'yellow' });
       }
     } finally { stayBackfillsPending.delete(tripId); }
   });
-}
-
-async function moveItineraryItem(draggedId, targetId, placement = 'before') {
-  if (itineraryReorderPending || state.selectedItineraryDate === 'all') return false;
-  const dragged = findItineraryItem(draggedId);
-  if (!dragged || dragged.date !== state.selectedItineraryDate) return false;
-  const result = window.TripLogItineraryOrder.move(state.itineraryItems, draggedId, targetId, placement);
-  if (!result.changed) return false;
-  const tripId = state.id;
-  itineraryReorderPending = true;
-  state.itineraryItems = result.items;
-  state.selectedItineraryId = draggedId;
-  try {
-    const saved = await saveAndRender();
-    if (state.id !== tripId) return saved;
-    showToast(!saved ? '순서를 저장하지 못했어요. 상단 저장 상태에서 다시 시도해 주세요.'
-      : window.TripLogSyncRepository.cached(tripId)?.conflicts.length ? '순서 변경을 보관했어요. 저장 상태에서 겹친 변경을 확인해 주세요.'
-      : '일정 순서를 변경했어요.');
-    return saved;
-  } finally { itineraryReorderPending = false; }
 }
 
 function syncTransitTotals(item) {
@@ -94,35 +61,8 @@ function syncSegmentExpense(item) {
   result.deleted.forEach(id => window.TripLog.persistence.stateStorage.markDeletedEntity("expense", id));
 }
 
-function handleItineraryListAction(event) {
-  const button = event.target.closest("button[data-itinerary-action]");
-  if (!button || !els.itineraryList.contains(button)) return;
-
-  event.preventDefault();
-  const item = findItineraryItem(button.dataset.id);
-  if (!item) return;
-
-  if (button.dataset.itineraryAction === "map") {
-    selectItineraryItem(item.id);
-  }
-
-  if (button.dataset.itineraryAction === "edit") {
-    startItineraryEdit(item);
-  }
-  if (button.dataset.itineraryAction === "copy") void copyItineraryImmediately(item.id);
-
-  if (button.dataset.itineraryAction === "select") selectItineraryItem(item.id);
-  if (button.dataset.itineraryAction === "ticket") window.TripLog.features.itinerary.workspace?.downloadTicket?.(item);
-
-  if (button.dataset.itineraryAction === "delete") {
-    deleteItineraryItem(item.id);
-  }
-}
-
 window.TripLog.register("features.itinerary.listActions", {
-  moveItineraryItem,
   copyItineraryImmediately,
   backfillReservationStays,
-  handleItineraryListAction,
   syncTransitTotals,
 });

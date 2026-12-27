@@ -1,83 +1,51 @@
-/* A shared postcard header; only the destination illustration changes. */
-body.rd-app #overviewPage .th-trip-hero {
-  position: relative; display: block; grid-column: 1 / -1; isolation: isolate; container-type: inline-size;
-  min-height: clamp(190px, 22vw, 232px); padding: 22px 24px 18px; margin: 0 0 8px; overflow: hidden;
+/* Overview header: facts on the left, the destination painting on the right. */
+body.rd-app[data-page="overview"] .rd-header { max-width: none; }
+@media (max-width: 1199px), (max-height: 639px) { body.rd-app[data-page="overview"] .rd-header { position: relative; z-index: 2; } }
+body.rd-app #overviewPage, body.rd-app #overviewPage > .rd-content { max-width: none; margin: 0; padding: 0; }
+.th-trip-hero { position: relative; box-sizing: content-box; height: 325px; margin-top: calc(var(--tk-header) * -1); overflow: hidden; border-bottom: 1.5px solid var(--tk-ink); background: var(--th-tone); color: var(--tk-ink); font-family: var(--tk-font); }
+.th-hero-scene { position: absolute; right: -4px; bottom: -34px; width: 226px; height: 283px; }
+.th-hero-scene picture { display: block; width: 100%; height: 100%; }
+.th-hero-scene img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: right bottom; }
+.th-hero-scene img[hidden] { display: none; }
+.th-hero-copy { position: relative; z-index: 1; height: 100%; padding: 76px 0 0 20px; pointer-events: none; }
+.th-hero-copy > button { pointer-events: auto; }
+body.rd-app .th-countdown { width: max-content; max-width: calc(100% - 20px); margin: 0; font-family: var(--tk-display); font-size: 44px; font-weight: 400; line-height: 46px; letter-spacing: .005em; word-spacing: -.08em; white-space: nowrap; -webkit-text-stroke: .014em currentColor; }
+body.rd-app .th-countdown.is-plain { font-size: 32px; }
+.th-countdown > span { margin-left: 12px; font-size: 22px; }
+.th-full-name { display: none; margin: 0; }
+.th-trip-facts { display: flex; align-items: center; gap: 6px; width: max-content; margin-top: 8px; font-size: 15px; font-weight: 700; line-height: 22px; letter-spacing: -.2px; font-variant-numeric: tabular-nums; }
+.th-trip-duration { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
+body.rd-app .th-trip-members { position: absolute; bottom: 64px; left: 20px; height: 44px; font-size: 14px; }
+body.rd-app .th-sunset { position: absolute; bottom: 18px; left: 20px; display: flex; align-items: center; gap: 22px; margin: 0; font-size: 15px; font-weight: 700; line-height: 22px; font-variant-numeric: tabular-nums; }
+body.rd-app .th-sunset > * { display: flex; align-items: center; gap: 8px; }
+
+@media (max-width: 359px) {
+  .th-trip-hero { height: 329px; }
+  .th-hero-scene { right: -34px; bottom: -30px; width: 212px; height: 265px; }
+  .th-hero-copy { padding-top: 70px; }
+  body.rd-app .th-countdown { font-size: 38px; line-height: 40px; }
+  body.rd-app .th-countdown.is-plain { font-size: 28px; }
+  .th-countdown > span, .th-trip-members > span:last-child, body.rd-app .th-sunset { display: none; }
+  .th-full-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; width: 176px; margin-top: 4px; overflow: hidden; font-size: 16px; font-weight: 800; line-height: 1.45; overflow-wrap: anywhere; word-break: keep-all; }
+  .th-trip-facts { margin-top: 6px; font-size: 14px; }
+  body.rd-app .th-trip-members { bottom: 10px; }
 }
-body.rd-app #overviewPage .th-hero-copy { position: relative; z-index: 1; width: 58%; min-width: 0; }
-body.rd-app #overviewPage .th-countdown {
-  display: inline-flex; align-items: center; min-height: 31px; padding: 5px 13px;
-  margin: 0 0 9px; border: 0; border-radius: 8px; background: #f7afc7;
-  color: #0b1020; font-family: var(--font); font-size: clamp(15px, 2.6cqw, 27px); font-weight: 800; line-height: 1.25;
-  letter-spacing: -.2px;
+@media (min-width: 480px) and (max-width: 767px) { .th-hero-scene { width: 262px; height: 328px; } }
+@media (min-width: 768px) { .th-hero-scene { right: -2px; bottom: -34px; width: 500px; height: 300px; } }
+@media (min-width: 900px) {
+  .th-trip-hero { height: 329px; }
+  .th-hero-scene { bottom: -42px; width: 620px; height: 372px; }
+  .th-hero-copy { padding: 32px 0 0 32px; }
+  body.rd-app .th-countdown { font-size: 72px; line-height: 80px; }
+  body.rd-app .th-countdown.is-plain { font-size: 52px; }
+  .th-countdown > span { margin-left: 18px; font-size: 34px; }
+  .th-trip-facts { margin-top: 12px; font-size: 18px; line-height: 28px; }
+  body.rd-app .th-trip-members { position: static; gap: 10px; margin-top: 20px; font-size: 16px; }
+  body.rd-app .th-sunset { position: static; margin-top: 16px; font-size: 16px; line-height: 25px; }
 }
-body.rd-app #overviewPage .th-trip-hero h2 { margin: 0 0 17px; }
-body.rd-app #overviewPage .th-trip-hero .th-trip-name {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%;
-  margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none;
-  font-family: var(--font); font-size: clamp(22px, 4.25cqw, 34px); font-weight: 700;
-  line-height: 1.2; letter-spacing: -.7px; text-align: left;
+/* Between tablet and the side column the header bar still covers the top. */
+@media (min-width: 900px) and (max-width: 1199px), (min-width: 900px) and (max-height: 639px) {
+  .th-trip-hero { height: 372px; }
+  .th-hero-copy { padding-top: 72px; }
 }
-body.rd-app #overviewPage .th-trip-name > span {
-  min-width: 0; overflow-wrap: anywhere; text-wrap: balance; overflow: hidden;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-}
-body.rd-app #overviewPage .th-trip-name > .ph {
-  flex-shrink: 0; width: 27px; height: 27px; border: 0; background: transparent;
-  border-radius: 5px; color: #686b75; font-size: 22px; transition: transform .16s ease, background-color .16s ease;
-}
-body.rd-app #overviewPage .th-trip-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; }
-body.rd-app #overviewPage .th-trip-facts > * { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-body.rd-app #overviewPage .th-trip-dates,
-body.rd-app #overviewPage .th-trip-duration { font-size: clamp(14px, 2.2cqw, 20px); font-weight: 650; line-height: 1.4; letter-spacing: -.2px; }
-body.rd-app #overviewPage .th-trip-dates > span { overflow-wrap: anywhere; }
-body.rd-app #overviewPage .th-trip-duration { white-space: nowrap; }
-body.rd-app #overviewPage .th-trip-facts > * + * { border-left: 1px solid #dfe2e7; padding-left: 12px; }
-body.rd-app #overviewPage .th-trip-facts .ph { flex-shrink: 0; font-size: clamp(23px, 3.2cqw, 30px); color: #0b1020; }
-body.rd-app #overviewPage .th-trip-members {
-  min-height: 36px; padding-top: 3px; padding-bottom: 3px; padding-right: 4px;
-  border-top: 0; border-right: 0; border-bottom: 0; border-radius: 0; background: transparent; box-shadow: none;
-  font-family: var(--font); font-size: clamp(14px, 2.2cqw, 20px); font-weight: 700; color: #0b1020; white-space: nowrap;
-  transition: color .16s ease;
-}
-body.rd-app #overviewPage .th-trip-members > .ph-caret-right { font-size: 17px; }
-body.rd-app #overviewPage .th-hero-scene {
-  position: absolute; z-index: 0; right: 0; bottom: 0; width: 42%; height: 100%;
-  pointer-events: none; overflow: hidden;
-}
-body.rd-app #overviewPage .th-hero-scene picture { display: block; width: 100%; height: 100%; }
-body.rd-app #overviewPage .th-hero-scene img {
-  /* Preserve the complete drawing at every slot ratio, including fallbacks. */
-  display: block; width: 100%; height: 100%; margin: 0; object-fit: contain; object-position: right bottom;
-}
-body.rd-app #overviewPage .th-hero-scene img[hidden] { display: none; }
-@media (hover: hover) {
-  body.rd-app #overviewPage .th-trip-name:hover > .ph { background: #bce6fb; color: #0b1020; }
-  body.rd-app #overviewPage .th-trip-members:hover { color: #1264a3; }
-}
-body.rd-app #overviewPage :is(.th-trip-name, .th-trip-members):focus-visible { outline: 3px solid #1264a3; outline-offset: 3px; border-radius: 5px; }
-@media (min-width: 600px) and (max-width: 767px) {
-  body.rd-app #overviewPage .th-trip-dates { flex-basis: 100%; }
-  body.rd-app #overviewPage .th-trip-duration { border-left: 0; padding-left: 0; }
-}
-@media (max-width: 599px) {
-  /* Keep the postcard's left/right composition. A fixed-height contained
-     image here used to float above a large empty rectangle on mobile. */
-  body.rd-app #overviewPage .th-trip-hero { min-height: 168px; padding: 14px 14px 10px; }
-  body.rd-app #overviewPage .th-hero-copy { width: 58%; }
-  body.rd-app #overviewPage .th-countdown { min-height: 25px; padding: 4px 8px; margin-bottom: 6px; font-size: 13px; }
-  body.rd-app #overviewPage .th-trip-hero h2 { margin-bottom: 8px; }
-  body.rd-app #overviewPage .th-trip-hero .th-trip-name { gap: 5px; font-size: clamp(18px, 6.1cqw, 22px); line-height: 1.25; letter-spacing: -.5px; }
-  body.rd-app #overviewPage .th-trip-name > .ph { width: 21px; height: 24px; font-size: 17px; }
-  body.rd-app #overviewPage .th-trip-facts { max-width: 100%; gap: 0 6px; }
-  body.rd-app #overviewPage .th-trip-facts > * { gap: 4px; }
-  body.rd-app #overviewPage .th-trip-dates { flex-basis: 100%; font-size: 13px; }
-  body.rd-app #overviewPage .th-trip-duration { font-size: 13px; }
-  body.rd-app #overviewPage .th-trip-duration { border-left: 0; padding-left: 0; }
-  body.rd-app #overviewPage .th-trip-members { position: relative; min-height: 44px; border-left: 0; padding-left: 7px; font-size: 13px; }
-  body.rd-app #overviewPage .th-trip-members::before { content: ''; position: absolute; left: 0; top: 13px; height: 18px; border-left: 1px solid #dfe2e7; }
-  body.rd-app #overviewPage .th-trip-facts .ph { font-size: 18px; }
-  body.rd-app #overviewPage .th-trip-members > .ph-caret-right { font-size: 14px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  body.rd-app #overviewPage :is(.th-trip-name > .ph, .th-trip-members) { transition: none; }
-}
+@media (min-width: 1200px) and (min-height: 640px) { .th-trip-hero { margin-top: 0; } }

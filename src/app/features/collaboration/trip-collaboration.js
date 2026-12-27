@@ -27,10 +27,15 @@
   let authGateWasVisible = false;
   let passwordRecoveryRequested = false;
   let authStatusOverride = null;
+  // The letter on its way: { kind: "signup" | "reset", email, sentAt }.
+  let authMail = null;
+  let inviteBusy = false;
   let memberSyncIntervalId = null;
   let memberSyncInFlight = false;
   let initialTripListSyncComplete = false;
   let initialSessionCheckComplete = false;
+
+  const signIn = () => window.TripLog.features.collaboration.signIn;
 
   function readJsonStorage(key, fallback) {
     try {
@@ -139,7 +144,7 @@
       } catch (error) {
         if (generation === clientGeneration) {
           supabaseStatusOverride = {
-            message: "로그인 연결을 다시 확인하고 있어요. 연결이 복구되면 자동으로 이어집니다.",
+            message: "연결 재시도 중",
             tone: "warning",
           };
           window.setTimeout(() => { if (generation === clientGeneration) renderAuthGate(); }, 0);
@@ -192,7 +197,7 @@
 
   async function getSupabaseClient() {
     const config = getSupabaseConfig();
-    if (!hasSupabaseConfig(config)) throw new Error("Supabase 연결 정보가 필요합니다.");
+    if (!hasSupabaseConfig(config)) throw new Error("서버 연결 정보 없음");
     const signature = `${config.url}|${config.publishableKey}`;
     if (supabaseClient && supabaseClientSignature === signature) return supabaseClient;
     const generation = clientGeneration;
@@ -251,6 +256,7 @@
       id: user.id,
       email,
       displayName: storedName || metadataName || getEmailDisplayFallback(email),
+      tone: String(metadata.traveler_color || ""),
       provider: "supabase",
     };
   }
@@ -421,7 +427,7 @@
         currentSession = null;
         authRevision++;
         authStatusOverride = {
-          message: "로그인 인증이 만료되었습니다. 다시 로그인해 주세요. 여행 기록과 작성 중인 내용은 보관되어 있습니다.",
+          message: "인증 만료, 다시 로그인. 여행 기록은 보관됨",
           tone: "warning",
         };
         await syncSessionData(client, authRevision);
@@ -457,8 +463,8 @@
     members.push(member);
   }
 
-  function getTripMembers() {
-    const collaboration = getCollaboration();
+  function getTripMembers(source = state) {
+    const collaboration = source === state ? getCollaboration() : window.TripLog.persistence.stateStorage.normalizeCollaborationSettings(source.collaboration);
     const hasOwnerIdentity = Boolean(collaboration.ownerId || collaboration.ownerEmail);
     const owner = {
       id: collaboration.ownerId || "owner",
@@ -473,7 +479,7 @@
       .filter((member) => member.status !== "pending")
       .forEach((member) => addUniqueMember(members, member));
 
-    (state.companions || []).forEach((companion, index) => {
+    (source.companions || []).forEach((companion, index) => {
       addUniqueMember(members, {
         id: companion.userId || companion.accountId || companion.id || `companion_${index}_${companion.name}`,
         name: companion.name,
@@ -745,7 +751,7 @@
         passwordRecoveryRequested = true;
         authGateMode = "recovery";
         authStatusOverride = {
-          message: "복구 링크가 확인되었습니다. 새 비밀번호를 입력해 주세요.",
+          message: "",
           tone: "success",
         };
       } else if (session) {
@@ -756,7 +762,7 @@
       } else {
         authGateMode = "login";
         authStatusOverride = {
-          message: "이메일 확인은 완료되었습니다. 같은 이메일과 비밀번호로 로그인해 주세요.",
+          message: "이메일 확인 완료, 로그인하면 시작",
           tone: "success",
         };
       }
@@ -766,7 +772,7 @@
       if (client !== supabaseClient || revision !== authRevision) return false;
       authGateMode = "login";
       authStatusOverride = {
-        message: `인증 링크 처리 실패: ${getFriendlyAuthError(error)} 다시 로그인해 주세요.`,
+        message: `${getFriendlyAuthError(error)}, 다시 로그인`,
         tone: "warning",
       };
       return false;
@@ -797,25 +803,24 @@
     if (shouldRefreshInviteAfterAuth(token)) openInviteAcceptModal(token);
   }
 
-  function setAuthStatus(message, tone = "neutral") {
-    setStatus(els.authGateStatus, message, tone);
-  }
+
+  const isWrongLogin = (error) => /invalid login credentials|invalid_credentials/i.test(`${error?.message || ""} ${error?.code || ""}`);
 
   function getFriendlyAuthError(error) {
-    const message = String(error?.message || "인증에 실패했습니다.");
+    const message = String(error?.message || "인증 실패");
     const normalized = message.toLowerCase();
-    if (normalized.includes("email rate limit exceeded") || normalized.includes("over_email_send_rate_limit")) {
-      return "확인 이메일 요청이 너무 잦습니다. 잠시 후 다시 시도해 주세요. 이미 가입했다면 회원가입이 아니라 로그인으로 들어가 주세요.";
-    }
-    if (normalized.includes("email link is invalid or has expired") || normalized.includes("one-time token")) {
-      return "확인 링크가 만료되었거나 이미 사용되었습니다.";
-    }
-    if (normalized.includes("invalid login credentials")) return "이메일 또는 비밀번호를 확인해 주세요.";
-    if (isInvalidSupabaseSessionError(error)) return "로그인 인증이 만료되었습니다. 다시 로그인해 주세요. 저장된 여행 기록은 유지됩니다.";
-    if (error?.status === 429 || normalized.includes("over_request_rate_limit")) return "로그인 요청이 잠시 제한되었습니다. 조금 후 다시 시도해 주세요.";
-    if (normalized.includes("email not confirmed")) return "가입 확인 이메일을 먼저 열어 주세요.";
-    if (normalized.includes("signup is disabled")) return "Supabase에서 회원가입이 꺼져 있습니다.";
-    if (normalized.includes("password should be")) return "비밀번호는 Supabase 보안 기준에 맞게 더 길고 안전하게 입력해 주세요.";
+    if (normalized.includes("email rate limit exceeded") || normalized.includes("over_email_send_rate_limit")) return "메일 요청이 너무 잦음, 잠시 후 다시";
+    if (normalized.includes("for security purposes")) return "잠시 후 다시 보내기";
+    if (normalized.includes("email link is invalid or has expired") || normalized.includes("one-time token")) return "만료되었거나 이미 쓴 링크";
+    if (isWrongLogin(error)) return "이메일 또는 비밀번호 불일치";
+    if (isInvalidSupabaseSessionError(error)) return "인증 만료, 다시 로그인. 여행 기록은 보관됨";
+    if (error?.status === 429 || normalized.includes("over_request_rate_limit")) return "요청이 너무 잦음, 잠시 후 다시";
+    if (normalized.includes("email not confirmed")) return "가입 메일의 링크 먼저 열기";
+    if (normalized.includes("signup is disabled") || normalized.includes("signups not allowed")) return "지금은 회원가입 불가";
+    if (normalized.includes("user already registered")) return "이미 가입한 이메일, 로그인으로 시작";
+    if (normalized.includes("password should be") || normalized.includes("weak_password")) return "더 길고 어려운 비밀번호 필요";
+    if (normalized.includes("should be different")) return "전과 다른 비밀번호 필요";
+    if (/failed to fetch|networkerror|load failed|network request/.test(normalized)) return "연결 실패, 네트워크 확인";
     return message;
   }
 
@@ -834,6 +839,7 @@
 
   function setAuthGateMode(mode, { keepStatus = false } = {}) {
     authGateMode = mode === "signup" || mode === "recovery" ? mode : "login";
+    authMail = null;
     if (!keepStatus) authStatusOverride = null;
     if (authGateMode !== "recovery") passwordRecoveryRequested = false;
     renderAuthGate();
@@ -885,14 +891,6 @@
 
     const isSignup = authGateMode === "signup";
     const isRecovery = authGateMode === "recovery";
-    const modeTitle = isRecovery ? "새 비밀번호 설정" : (isSignup ? "회원가입" : "로그인");
-    const modeSubtitle = isRecovery
-      ? "복구 링크가 확인되었습니다. 새 비밀번호를 저장하세요."
-      : (isSignup ? "이메일과 비밀번호로 TripLOG 계정을 만듭니다." : "이메일과 비밀번호로 바로 시작합니다.");
-
-    setText(els.authGateTitle, modeTitle);
-    setText(els.authGateSubtitle, modeSubtitle);
-    if (els.authModeToggle) els.authModeToggle.hidden = isRecovery;
     if (els.authModeLogin) {
       els.authModeLogin.classList.toggle("active", !isSignup);
       els.authModeLogin.setAttribute("aria-pressed", String(!isSignup));
@@ -904,7 +902,6 @@
 
     if (els.authGateNameField) els.authGateNameField.hidden = !isSignup;
     if (els.authGateEmailField) els.authGateEmailField.hidden = isRecovery;
-    if (els.authGatePasswordConfirmField) els.authGatePasswordConfirmField.hidden = !(isSignup || isRecovery);
     if (els.authGateEmailInput) els.authGateEmailInput.required = !isRecovery;
     if (els.authGateNameInput) els.authGateNameInput.required = isSignup;
     if (els.authGatePasswordInput) {
@@ -912,23 +909,22 @@
       els.authGatePasswordInput.autocomplete = isSignup || isRecovery ? "new-password" : "current-password";
     }
     if (els.authGatePasswordConfirmInput) {
-      els.authGatePasswordConfirmInput.required = isSignup || isRecovery;
+      els.authGatePasswordConfirmInput.required = false;
       els.authGatePasswordConfirmInput.autocomplete = "new-password";
     }
-    if (els.authGateSubmitButton) {
-      els.authGateSubmitButton.textContent = isRecovery ? "비밀번호 저장" : (isSignup ? "계정 만들기" : "로그인");
-    }
-
     fillAuthEmailFromAccount();
-    if (authStatusOverride) {
-      setAuthStatus(authStatusOverride.message, authStatusOverride.tone);
-    } else if (supabaseStatusOverride) {
-      setAuthStatus(supabaseStatusOverride.message, supabaseStatusOverride.tone);
-    } else if (!hasSupabaseConfig()) {
-      setAuthStatus("Supabase 연결 정보가 필요합니다. 기본 연결 복구를 눌러 주세요.", "warning");
-    } else {
-      setAuthStatus(isSignup ? "가입 후 이메일 확인이 필요할 수 있습니다." : "TripLOG 계정으로 로그인해 주세요.", "neutral");
-    }
+    const offline = !hasSupabaseConfig();
+    const status = authStatusOverride || supabaseStatusOverride || (offline ? { message: "서버 연결 정보 없음", tone: "warning" } : null);
+    signIn().draw({
+      mode: authGateMode,
+      mail: authMail,
+      status,
+      busy: authGateBusy,
+      invite: Boolean(getInviteTokenFromUrl()),
+      account: currentSession?.user?.email || "",
+      repair: offline || getSupabaseConfig().source !== "default",
+      checking: !initialSessionCheckComplete && !status,
+    });
     setAuthGateBusy(authGateBusy);
   }
 
@@ -943,10 +939,10 @@
 
   function validatePasswordFields(password, passwordConfirm, needsConfirm) {
     if (password.length < AUTH_PASSWORD_MIN_LENGTH) {
-      throw new Error(`비밀번호는 ${AUTH_PASSWORD_MIN_LENGTH}자 이상으로 입력해 주세요.`);
+      throw new Error(`비밀번호 ${AUTH_PASSWORD_MIN_LENGTH}자 이상`);
     }
     if (needsConfirm && password !== passwordConfirm) {
-      throw new Error("비밀번호 확인이 일치하지 않습니다.");
+      throw new Error("비밀번호 확인 불일치");
     }
   }
 
@@ -963,12 +959,13 @@
     const isSignup = authGateMode === "signup";
     const isRecovery = authGateMode === "recovery";
     try {
-      if (!hasSupabaseConfig()) throw new Error("Supabase 연결 정보가 필요합니다.");
-      if (!isRecovery && !email) throw new Error("이메일을 입력해 주세요.");
-      if (isSignup && !displayName) throw new Error("표시 이름을 입력해 주세요.");
+      if (!hasSupabaseConfig()) throw new Error("서버 연결 정보 없음");
+      if (!isRecovery && !email) throw new Error("이메일 입력 필요");
+      if (isSignup && !displayName) throw new Error("이름 입력 필요");
       validatePasswordFields(password, passwordConfirm, isSignup || isRecovery);
-      setAuthGateBusy(true);
-      setAuthStatus(isRecovery ? "새 비밀번호를 저장하는 중입니다." : (isSignup ? "계정을 만드는 중입니다." : "로그인 중입니다."));
+      authStatusOverride = null;
+      authGateBusy = true;
+      renderAuthGate();
 
       const client = await getSupabaseClient();
       if (isRecovery) {
@@ -976,11 +973,9 @@
         if (error) throw error;
         passwordRecoveryRequested = false;
         authGateMode = "login";
-        authStatusOverride = {
-          message: "비밀번호가 변경되었습니다. TripLOG를 계속 사용할 수 있습니다.",
-          tone: "success",
-        };
+        authStatusOverride = null;
         clearAuthPasswordInputs();
+        showToast({ title: "비밀번호 변경", note: "새 비밀번호로 로그인됨", icon: "lock", tone: "mint" });
         window.history.replaceState({}, document.title, buildAuthRedirectUrl());
         await syncSupabaseSession();
         return;
@@ -996,6 +991,7 @@
             data: {
               display_name: displayName,
               full_name: displayName,
+              traveler_color: signIn().tone(),
             },
           },
         });
@@ -1007,12 +1003,9 @@
           await syncSessionData(client, authRevision);
           clearAuthPasswordInputs();
         } else {
-          authStatusOverride = {
-            message: "가입 확인 이메일을 보냈습니다. 확인 후 자동으로 돌아오지 않으면 같은 이메일과 비밀번호로 로그인해 주세요.",
-            tone: "success",
-          };
+          authMail = { kind: "signup", email, sentAt: Date.now() };
           clearAuthPasswordInputs();
-          setAuthGateMode("login", { keepStatus: true });
+          renderAuthGate();
         }
         return;
       }
@@ -1028,49 +1021,81 @@
       authStatusOverride = {
         message: getFriendlyAuthError(error),
         tone: "warning",
+        wrong: isWrongLogin(error),
       };
-      renderAuthGate();
     } finally {
       setAuthGateBusy(false);
+      renderAuthGate();
     }
   }
 
-  async function requestPasswordReset() {
+  // A letter is sent for any address, so the screen never tells whether an
+  // account exists.
+  async function sendAuthMail(kind, email) {
     if (authGateBusy) return;
-    const email = String(els.authGateEmailInput?.value || els.settingsAccountEmailInput?.value || "").trim();
-    if (!email) {
-      authStatusOverride = { message: "비밀번호를 재설정할 이메일을 입력해 주세요.", tone: "warning" };
-      renderAuthGate();
-      return;
-    }
+    authStatusOverride = null;
+    authGateBusy = true;
+    renderAuthGate();
     try {
-      if (!hasSupabaseConfig()) throw new Error("Supabase 연결 정보가 필요합니다.");
-      setAuthGateBusy(true);
-      setAuthStatus("비밀번호 재설정 이메일을 보내는 중입니다.");
+      if (!hasSupabaseConfig()) throw new Error("서버 연결 정보 없음");
       const client = await getSupabaseClient();
-      const { error } = await client.auth.resetPasswordForEmail(email, {
-        redirectTo: buildAuthRedirectUrl(),
-      });
+      const { error } = kind === "signup"
+        ? await client.auth.resend({ type: "signup", email, options: { emailRedirectTo: buildAuthRedirectUrl() } })
+        : await client.auth.resetPasswordForEmail(email, { redirectTo: buildAuthRedirectUrl() });
       if (error) throw error;
-      authStatusOverride = {
-        message: "비밀번호 재설정 이메일을 보냈습니다. 이메일 링크를 열면 새 비밀번호를 설정할 수 있습니다.",
-        tone: "success",
-      };
+      authMail = { kind, email, sentAt: Date.now() };
     } catch (error) {
-      authStatusOverride = {
-        message: getFriendlyAuthError(error),
-        tone: "warning",
-      };
+      authStatusOverride = { message: getFriendlyAuthError(error), tone: "warning" };
     } finally {
       setAuthGateBusy(false);
       renderAuthGate();
     }
+  }
+
+  function requestPasswordReset() {
+    const email = String(els.authGateEmailInput?.value || "").trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      authStatusOverride = { message: "비밀번호를 찾을 이메일 입력", tone: "warning" };
+      renderAuthGate();
+      els.authGateEmailInput?.focus();
+      return undefined;
+    }
+    return sendAuthMail("reset", email);
+  }
+
+  // Only the services switched on for this project are offered.
+  async function listAuthProviders() {
+    if (!hasSupabaseConfig()) return [];
+    const { url, publishableKey } = getSupabaseConfig();
+    const response = await fetch(`${url.replace(/\/+$/, "")}/auth/v1/settings`, { headers: { apikey: publishableKey } });
+    if (!response.ok) return [];
+    const { external = {} } = await response.json();
+    return ["google", "naver", "custom:naver", "kakao", "apple"].filter((name) => external[name] === true);
+  }
+
+  async function signInWithProvider(provider) {
+    if (authGateBusy) return;
+    try {
+      const client = await getSupabaseClient();
+      const { error } = await client.auth.signInWithOAuth({ provider, options: { redirectTo: buildAuthRedirectUrl() } });
+      if (error) throw error;
+    } catch (error) {
+      authStatusOverride = { message: getFriendlyAuthError(error), tone: "warning" };
+      renderAuthGate();
+    }
+  }
+
+  // Leaving the new password screen also leaves the session of the mail link.
+  async function leaveAuthStep() {
+    if (authMail) { setAuthGateMode(authMail.kind === "signup" ? "signup" : "login"); return; }
+    await logoutTripAccount();
+    setAuthGateMode("login");
   }
 
   function resetAuthSupabaseConfig() {
     clearSupabaseConfig();
     authStatusOverride = {
-      message: "기본 TripLOG Supabase 연결로 복구했습니다. 다시 로그인해 주세요.",
+      message: "기본 연결로 복구됨",
       tone: "success",
     };
     syncSupabaseSession();
@@ -1116,38 +1141,25 @@
     setSettingsStatus(configStatus, hasSupabaseConfig(config) ? "success" : "warning");
   }
 
-  function renderInviteModal() {
-    if (!els.tripInviteModal) return;
-    const members = getTripMembers();
-    const collaboration = getCollaboration();
-    const showEmail = collaboration.privacy.showMemberEmail;
-    const memberNames = members
-      .map((member) => showEmail && member.email ? `${member.name} (${member.email})` : member.name)
-      .join(", ");
-    setText(els.tripInviteTripName, state.tripName || "현재 여행");
-    setText(els.tripInviteMemberSummary, `인원 ${members.length}명 · ${memberNames}`);
-    if (els.tripInviteLinkInput && document.activeElement !== els.tripInviteLinkInput) {
-      els.tripInviteLinkInput.value = collaboration.lastInviteUrl || els.tripInviteLinkInput.value || "";
-    }
-  }
-
   function renderAcceptInviteModal() {
-    if (!pendingInviteRecord) return;
-    const account = getCurrentAccount();
-    const tripName = pendingInviteRecord.tripName || pendingInviteRecord.trip_name || "초대된 여행";
+    if (!pendingInviteRecord || !isSignedIn() || passwordRecoveryRequested) { signIn().invite(null); return; }
+    const { source, message = "" } = pendingInviteRecord, account = getCurrentAccount();
     const expiresAt = pendingInviteRecord.expiresAt || pendingInviteRecord.expires_at || "";
-    setText(els.tripInviteAcceptTripName, tripName);
-    setText(els.tripInviteAcceptMeta, expiresAt ? `초대 만료 ${formatInviteDate(expiresAt)}` : "초대 링크를 확인했습니다.");
-    if (account) {
-      setInputValue(els.tripInviteAcceptNameInput, account.displayName);
-      setInputValue(els.tripInviteAcceptEmailInput, account.email);
-    }
+    signIn().invite({
+      state: source === "supabase" ? "open" : source === "missing" ? "expired" : source === "error" ? "error" : "loading",
+      name: pendingInviteRecord.tripName || pendingInviteRecord.trip_name || "",
+      until: expiresAt ? `${formatInviteDate(expiresAt)}까지` : "",
+      role: pendingInviteRecord.invite_role === "viewer" ? "viewer" : "editor",
+      me: account?.displayName || "나",
+      email: account?.email || "",
+      message,
+      busy: inviteBusy,
+    });
   }
 
   function renderTripCollaboration() {
     renderAuthGate();
     renderAccountSettings();
-    renderInviteModal();
     renderAcceptInviteModal();
     window.TripLog.features.redesign?.workspace?.renderMembers?.();
   }
@@ -1208,7 +1220,8 @@
     if (!isSignedIn()) { setStatus(els.tripInviteStatus, "로그인 후 초대를 만들 수 있습니다.", "warning"); return null; }
     if (!collaboration.privacy.allowInviteRequests) { setStatus(els.tripInviteStatus, "여행 초대가 꺼져 있습니다.", "warning"); return null; }
     try {
-      if (!forceNew && collaboration.inviteToken && collaboration.lastInviteUrl) {
+      const expired = collaboration.inviteExpiresAt && Date.parse(collaboration.inviteExpiresAt) <= Date.now();
+      if (!forceNew && !expired && collaboration.inviteToken && collaboration.lastInviteUrl) {
         if (els.tripInviteLinkInput) els.tripInviteLinkInput.value = collaboration.lastInviteUrl;
         return { token: collaboration.inviteToken, source: "supabase" };
       }
@@ -1217,39 +1230,14 @@
       const current = getCollaboration();
       current.inviteToken = result.token;
       current.lastInviteUrl = buildInviteUrl(result.token);
+      // The server keeps an invitation open for fourteen days.
+      current.inviteExpiresAt = new Date(Date.now() + 14 * 86400000).toISOString();
       if (!await saveStateSilently()) return null;
       if (state.id !== localId) return null;
       if (els.tripInviteLinkInput) els.tripInviteLinkInput.value = current.lastInviteUrl;
       setStatus(els.tripInviteStatus, "초대 링크를 만들었습니다. 14일 동안 사용할 수 있습니다.", "success");
       return { token: result.token, source: "supabase" };
     } catch (error) { setStatus(els.tripInviteStatus, `초대 생성 실패: ${error.message}`, "warning"); return null; }
-  }
-
-  async function openTripInviteModal() {
-    if (!els.tripInviteModal) return;
-    els.tripInviteModal.hidden = false;
-    renderTripCollaboration();
-    await createTripInvite();
-  }
-
-  function closeTripInviteModal() {
-    if (els.tripInviteModal) els.tripInviteModal.hidden = true;
-  }
-
-  async function copyInviteLink() {
-    const value = els.tripInviteLinkInput?.value || getCollaboration().lastInviteUrl;
-    if (!value) {
-      await createTripInvite();
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(value);
-      setStatus(els.tripInviteStatus, "초대 링크를 복사했습니다.", "success");
-    } catch {
-      els.tripInviteLinkInput?.select();
-      document.execCommand("copy");
-      setStatus(els.tripInviteStatus, "초대 링크를 선택했습니다. 복사해서 공유하세요.", "success");
-    }
   }
 
   async function sendMagicLink(profile = {}) {
@@ -1288,7 +1276,7 @@
     await window.TripLog.sync.controller.engine.control(state.id, "profile", { displayName: account.displayName });
   }
 
-  async function saveProfileFromSettings() {
+  async function saveProfileFromSettings({ tone = "" } = {}) {
     const email = els.settingsAccountEmailInput?.value.trim();
     const displayName = els.settingsAccountNameInput?.value.trim();
     if (!displayName && !email) {
@@ -1306,6 +1294,7 @@
             display_name: nextName,
             full_name: nextName,
             name: nextName,
+            ...(tone ? { traveler_color: tone } : {}),
           },
         });
         if (error) throw error;
@@ -1317,14 +1306,16 @@
         await syncSupabaseTripMembers({ quiet: true });
         renderTripCollaboration();
         setText(els.settingsAccountStatus, "Supabase 프로필을 저장했습니다.");
-        return;
+        return true;
       }
 
       saveLocalAccount({ email, displayName });
       renderTripCollaboration();
       setText(els.settingsAccountStatus, "이 기기 프로필을 저장했습니다.");
+      return true;
     } catch (error) {
       setText(els.settingsAccountStatus, `프로필 저장 실패: ${error.message}`);
+      return false;
     }
   }
 
@@ -1389,11 +1380,11 @@
     const key = typedKey || (url === currentConfig.url ? currentConfig.publishableKey : "");
     if (!url || !key) {
       setSettingsStatus("Project URL과 공개 키를 모두 입력해 주세요.", "warning");
-      return;
+      return false;
     }
     saveSupabaseConfig(url, key);
     setSettingsStatus("Supabase 연결 정보를 저장했습니다.", "success");
-    syncSupabaseSession();
+    syncSupabaseSession(); return true;
   }
 
   function handleSupabaseClear() {
@@ -1403,39 +1394,58 @@
   }
 
   async function resolveInvite(token) {
-    if (!isSignedIn()) return { token, tripName: "로그인 후 초대 확인", source: "login_required" };
+    if (!isSignedIn()) return { token, source: "login_required" };
     try {
       await syncSupabaseTripList({ quiet: false });
       const result = await window.TripLog.sync.controller.engine.request({ action: "resolve", token });
       return { ...result.invite, token, source: "supabase" };
-    } catch (error) { return { token, tripName: "초대 확인 실패", source: "error", errorMessage: error.message }; }
-  }
-
-  async function openInviteAcceptModal(token) {
-    if (!token || !els.tripInviteAcceptModal) return;
-    pendingInviteRecord = { token, tripName: "초대 확인 중", source: "loading" };
-    els.tripInviteAcceptModal.hidden = false;
-    renderTripCollaboration();
-    pendingInviteRecord = await resolveInvite(token);
-    renderTripCollaboration();
-
-    if (pendingInviteRecord.source === "missing") {
-      setStatus(els.tripInviteAcceptStatus, "초대 링크를 찾지 못했습니다. Supabase 연결 또는 링크를 확인해 주세요.", "warning");
-    } else if (pendingInviteRecord.source === "login_required") {
-      setStatus(els.tripInviteAcceptStatus, "로그인 후 같은 초대 링크로 돌아오면 수락할 수 있습니다.", "neutral");
-    } else if (pendingInviteRecord.source === "error") {
-      setStatus(els.tripInviteAcceptStatus, `초대 확인 실패: ${pendingInviteRecord.errorMessage}`, "warning");
-    } else {
-      setStatus(els.tripInviteAcceptStatus, "이름과 이메일을 확인하고 초대를 수락하세요.", "neutral");
+    } catch (error) {
+      const gone = String(error?.code || error?.message || "").includes("INVALID_INVITE");
+      return { token, source: gone ? "missing" : "error", message: gone ? "" : "연결 확인 후 다시 시도" };
     }
   }
 
+  async function openInviteAcceptModal(token) {
+    if (!token) return;
+    if (!isSignedIn()) { pendingInviteRecord = { token, source: "login_required" }; renderAuthGate(); return; }
+    if (pendingInviteRecord?.token === token && pendingInviteRecord.source === "loading") return;
+    const asked = pendingInviteRecord = { token, source: "loading" };
+    renderAcceptInviteModal();
+    const found = await resolveInvite(token);
+    if (pendingInviteRecord !== asked) return;
+    pendingInviteRecord = found;
+    renderAcceptInviteModal();
+  }
+
   function closeInviteAcceptModal() {
-    if (els.tripInviteAcceptModal) els.tripInviteAcceptModal.hidden = true;
+    const gone = pendingInviteRecord?.source === "missing";
+    pendingInviteRecord = null;
+    clearInviteParams();
+    signIn().invite(null);
+    if (gone) window.TripLog.features.redesign.workspace.navigate("start");
+  }
+
+  // Joining with another account keeps the link open for the next login.
+  async function switchInviteAccount() {
+    const token = pendingInviteRecord?.token;
+    signIn().invite(null);
+    await logoutTripAccount();
+    if (token) pendingInviteRecord = { token, source: "login_required" };
+    setAuthGateMode("login");
+    if (els.authGateEmailInput) { els.authGateEmailInput.value = ""; els.authGateEmailInput.focus(); }
+  }
+
+  async function askForInvite() {
+    const text = "TripLOG 여행 초대 링크 만료, 새 링크 부탁";
+    if (navigator.share) {
+      try { await navigator.share({ text }); return; } catch (error) { if (error.name === "AbortError") return; }
+    }
+    const copied = await window.TripLog.features.settings.workspace.copy(text);
+    showToast(copied ? { title: "요청 문구 복사", note: "메신저에 붙여넣기", icon: "copy", tone: "sky" } : "복사하지 못함");
   }
 
   async function acceptSupabaseInvite(account) {
-    if (!getSessionAccount()) throw new Error("먼저 로그인한 뒤 초대를 수락해 주세요.");
+    if (!getSessionAccount()) throw new Error("로그인 필요");
     const remote = await window.TripLog.sync.controller.engine.request({ action: "accept", token: pendingInviteRecord.token });
     const record = await window.TripLog.sync.controller.engine.acceptRemote(remote, undefined, { restoreRemoved: true });
     window.TripLog.persistence.stateStorage.applyRepositoryChange(record.localId);
@@ -1443,55 +1453,32 @@
     saveStoredAccount(account);
   }
 
-  function acceptLocalInvite() {
-    throw new Error("서버에서 확인한 초대 링크를 사용해 주세요.");
-  }
-
   async function acceptPendingInvite(event) {
     event?.preventDefault();
-    if (!pendingInviteRecord || ["missing", "error", "loading"].includes(pendingInviteRecord.source)) {
-      setStatus(els.tripInviteAcceptStatus, "수락할 초대 정보를 먼저 확인해 주세요.", "warning");
-      return;
-    }
-
-    const email = els.tripInviteAcceptEmailInput?.value.trim() || els.settingsAccountEmailInput?.value.trim() || "";
-    const displayName = els.tripInviteAcceptNameInput?.value.trim() || els.settingsAccountNameInput?.value.trim() || "";
-    if (!displayName && !email) {
-      setStatus(els.tripInviteAcceptStatus, "표시 이름 또는 이메일을 입력해 주세요.", "warning");
-      return;
-    }
-
-    const sessionAccount = getSessionAccount();
-    const account = sessionAccount
-      ? {
-        ...sessionAccount,
-        displayName: displayName || sessionAccount.displayName,
-        email: sessionAccount.email || email,
-      }
-      : saveLocalAccount({ email, displayName });
+    if (!pendingInviteRecord || inviteBusy) return;
+    const { source, token } = pendingInviteRecord;
+    if (source === "missing") { await askForInvite(); return; }
+    if (source === "error") { pendingInviteRecord = null; await openInviteAcceptModal(token); return; }
+    const account = getSessionAccount();
+    if (source !== "supabase" || !account) return;
+    const accepted = pendingInviteRecord;
+    inviteBusy = true;
+    accepted.message = "";
+    renderAcceptInviteModal();
     try {
-      if (pendingInviteRecord.source === "login_required") {
-        setAuthGateMode("login");
-        fillAuthEmailFromAccount(account);
-        authStatusOverride = {
-          message: "초대 수락은 로그인 후 가능합니다. 이메일과 비밀번호로 로그인해 주세요.",
-          tone: "neutral",
-        };
-        renderAuthGate();
-        setStatus(els.tripInviteAcceptStatus, "먼저 로그인한 뒤 같은 초대 링크에서 수락하세요.", "neutral");
-        return;
-      }
-      if (pendingInviteRecord.source === "supabase") {
-        await acceptSupabaseInvite(account);
-        await syncSupabaseTripMembers({ quiet: true });
-      } else {
-        acceptLocalInvite(account);
-      }
-      setStatus(els.tripInviteAcceptStatus, "초대를 수락했습니다. 현재 여행 인원에 추가되었습니다.", "success");
+      await acceptSupabaseInvite(account);
+      await syncSupabaseTripMembers({ quiet: true });
+      inviteBusy = false;
+      pendingInviteRecord = null;
       clearInviteParams();
-      window.setTimeout(closeInviteAcceptModal, 650);
+      signIn().invite(null);
+      window.TripLog.features.redesign.workspace.navigate("overview", { replace: true });
+      showToast({ title: "여행 참여", note: state.tripName || "", icon: "ticket", tone: "pink" });
     } catch (error) {
-      setStatus(els.tripInviteAcceptStatus, error.message, "warning");
+      inviteBusy = false;
+      if (String(error?.code || error?.message || "").includes("INVALID_INVITE")) accepted.source = "missing";
+      else accepted.message = "참여하지 못함, 다시 시도";
+      if (pendingInviteRecord === accepted) renderAcceptInviteModal();
     }
   }
 
@@ -1517,13 +1504,15 @@
   function setupTripCollaboration() {
     if (setupComplete) return;
     setupComplete = true;
-
-    els.tripInviteCloseButton?.addEventListener("click", closeTripInviteModal);
-    els.tripInviteModal?.addEventListener("click", (event) => {
-      if (event.target === els.tripInviteModal) closeTripInviteModal();
+    signIn().setup({
+      back: leaveAuthStep,
+      resend: () => authMail && sendAuthMail(authMail.kind, authMail.email),
+      edit: () => { leaveAuthStep(); els.authGateEmailInput?.focus(); },
+      providers: listAuthProviders,
+      provider: signInWithProvider,
+      closeInvite: closeInviteAcceptModal,
+      switchAccount: switchInviteAccount,
     });
-    els.tripInviteCopyButton?.addEventListener("click", copyInviteLink);
-    els.tripInviteRefreshButton?.addEventListener("click", () => createTripInvite({ forceNew: true }));
 
     els.authModeLogin?.addEventListener("click", () => setAuthGateMode("login"));
     els.authModeSignup?.addEventListener("click", () => setAuthGateMode("signup"));
@@ -1532,7 +1521,7 @@
     els.authGateResetSupabaseButton?.addEventListener("click", resetAuthSupabaseConfig);
 
     els.settingsMagicLinkButton?.addEventListener("click", sendMagicLink);
-    els.settingsLocalLoginButton?.addEventListener("click", saveProfileFromSettings);
+    els.settingsLocalLoginButton?.addEventListener("click", () => saveProfileFromSettings());
     els.settingsLogoutButton?.addEventListener("click", logoutTripAccount);
     els.settingsSupabaseSaveButton?.addEventListener("click", handleSupabaseSave);
     els.settingsSupabaseClearButton?.addEventListener("click", handleSupabaseClear);
@@ -1544,9 +1533,6 @@
     els.privacyAllowInviteInput?.addEventListener("change", (event) => updatePrivacySetting("allowInviteRequests", event.target.checked));
 
     els.tripInviteAcceptCloseButton?.addEventListener("click", closeInviteAcceptModal);
-    els.tripInviteAcceptModal?.addEventListener("click", (event) => {
-      if (event.target === els.tripInviteAcceptModal) closeInviteAcceptModal();
-    });
     els.tripInviteAcceptForm?.addEventListener("submit", acceptPendingInvite);
 
     window.addEventListener("triplog:state-saved", handleTripStateSaved);
@@ -1578,7 +1564,20 @@
     getCurrentAccount,
     getTripMembers,
     createTripInvite,
-    openTripInviteModal,
+    saveProfile: ({ displayName, email = "", tone = "" }) => {
+      if (els.settingsAccountNameInput) els.settingsAccountNameInput.value = displayName;
+      if (els.settingsAccountEmailInput && email) els.settingsAccountEmailInput.value = email;
+      return saveProfileFromSettings({ tone });
+    },
+    logout: logoutTripAccount,
+    updatePrivacy: updatePrivacySetting,
+    getSupabaseConfig: () => ({ ...getSupabaseConfig() }),
+    saveConnection: (url, key) => {
+      if (els.settingsSupabaseUrlInput) els.settingsSupabaseUrlInput.value = url;
+      if (els.settingsSupabaseKeyInput) els.settingsSupabaseKeyInput.value = key;
+      return handleSupabaseSave();
+    },
+    clearConnection: handleSupabaseClear,
     syncSupabaseSession,
     isTripListReady: () => initialTripListSyncComplete,
     isInitialSessionReady: () => initialSessionCheckComplete,

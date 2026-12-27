@@ -24,7 +24,7 @@ function setup(options) {
   announcement.setAttribute('role', 'status'); announcement.setAttribute('aria-live', 'polite');
   const hint = document.createElement('span');
   hint.id = options.instructionsId; hint.className = 'tl-sort-announcement';
-  hint.textContent = '손잡이를 잡고 위아래로 이동하세요. 키보드는 Alt와 위아래 방향키로 순서를 바꿀 수 있습니다.';
+  hint.textContent = '손잡이를 잡고 위아래로 이동. 키보드는 Alt와 위아래 방향키로 순서를 바꿀 수 있음';
   (options.announcementAnchor || list).after(announcement, hint);
   const units = () => [...list.children].filter(node => node.matches(itemSelector));
   const ids = () => units().map(node => node.dataset.id);
@@ -71,7 +71,7 @@ function setup(options) {
     list.replaceChildren(...drag.nodes);
     finishVisuals(drag); syncConnectors();
     if (rects) animateDrop(rects);
-    announcement.textContent = label + ' 이동을 취소했어요.';
+    announcement.textContent = label + ' 이동 취소';
     refresh();
   }
   async function persist(drag, targetId, placement, rects) {
@@ -82,9 +82,9 @@ function setup(options) {
       if (getScope() !== drag.scope) return;
       const row = [...list.querySelectorAll(rowSelector)].find(node => node.dataset.id === drag.id);
       (drag.handle ? row?.querySelector(handleSelector) : row)?.focus({ preventScroll: true });
-      announcement.textContent = saved ? `${drag.place} ${label}을 옮겼어요.` : '변경한 순서의 저장 상태를 확인해 주세요.';
+      announcement.textContent = saved ? `${drag.place} ${label} 이동` : '변경한 순서의 저장 상태 확인';
     } catch (error) {
-      showToast(label + ' 순서의 저장 상태를 확인해 주세요.');
+      showToast(label + ' 순서의 저장 상태 확인');
       console.error('List reorder did not finish', error);
     } finally { refresh(); }
   }
@@ -117,7 +117,7 @@ function setup(options) {
       handle?.focus({ preventScroll: true }); handle?.setAttribute('aria-pressed', 'true');
       document.body.classList.add(bodyClass); list.classList.add('is-sorting');
       list.dataset.dragPreviewOrder = session.order.join(',');
-      announcement.textContent = `${session.place} 선택. 원하는 위치로 끌어 주세요.`;
+      announcement.textContent = `${session.place} 선택. 원하는 위치로 끌기`;
     });
     manager.monitor.addEventListener('dragover', event => {
       if (!valid(session)) event.preventDefault();
@@ -136,7 +136,7 @@ function setup(options) {
         session = null; finishVisuals(drag);
         if (canceled) {
           list.replaceChildren(...drag.nodes); refresh(); animateDrop(rects);
-          announcement.textContent = label + ' 이동을 취소했어요.'; return;
+          announcement.textContent = label + ' 이동 취소'; return;
         }
         if (order.join('|') === drag.order.join('|')) { refresh(); animateDrop(rects); return; }
         const index = order.indexOf(drag.id), next = order[index + 1];

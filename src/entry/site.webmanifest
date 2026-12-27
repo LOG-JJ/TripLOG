@@ -5,8 +5,43 @@
   "start_url": "/Travel?page=start",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#101317",
-  "theme_color": "#101317",
+  "background_color": "#b2e8fc",
+  "theme_color": "#ffffff",
+  "shortcuts": [
+    {
+      "name": "오늘 일정",
+      "short_name": "일정",
+      "url": "/Travel?page=travel",
+      "icons": [
+        {
+          "src": "/icons/triplog-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "지출 추가",
+      "short_name": "지출",
+      "url": "/Travel?page=budget&add=expense",
+      "icons": [
+        {
+          "src": "/icons/triplog-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "여행 요약",
+      "short_name": "요약",
+      "url": "/Travel?page=report",
+      "icons": [
+        {
+          "src": "/icons/triplog-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ],
   "icons": [
     {
       "src": "/icons/triplog-icon-192.png?v=87c36179dcea",

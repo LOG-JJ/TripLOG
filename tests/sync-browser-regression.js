@@ -123,13 +123,12 @@ async function main() {
       await refreshMembers(page);
       assert.deepEqual(await memberNames(page),['JJ','JH'],'The authoritative roster removes stale local memberships');
       assert.deepEqual(await page.evaluate(()=>state.collaboration.members.map(m=>[m.role,m.source,m.email])),[['editor','supabase','']]);
-      await page.locator('#rdMenuButton').click();
-      await page.locator('#settingsPage [data-rd-action="invite"]').click();
-      assert.deepEqual(await page.locator('#rdInviteMembers .rd-invite-member > b').allTextContents(),['JJ','JH'],'The open invite sheet must reflect the current roster');
+      await page.evaluate(()=>{window.TripLog.features.redesign.workspace.navigate('settings');window.TripLog.features.settings.workspace.openMembers();});
+      assert.deepEqual(await page.evaluate(()=>window.TripLog.features.settings.people.team().map(m=>m.name)),['JJ','JH'],'The member list must reflect the current roster');
+      const people=page.locator('#settingsPage:visible, #settingsMembers:visible').last();for(const name of ['JJ','JH'])await people.getByText(name,{exact:true}).first().waitFor();
       const output=process.env.TRIPLOG_TEST_OUTPUT || artifactDirectory('sync');fs.mkdirSync(output,{recursive:true});
       await page.screenshot({path:path.join(output,page===a?'members-desktop.png':'members-mobile.png'),animations:'disabled'});
-      await page.locator('#tripInviteCloseButton').click();
-      await page.locator('.rd-nav [data-trip-nav="itinerary"]').click();
+      await page.evaluate(()=>{document.querySelectorAll('dialog[open]').forEach(node=>node.close());window.TripLog.features.redesign.workspace.navigate('itinerary');});
       await page.locator('#itineraryPage').waitFor({ state: 'visible' });
     }
     const stableRoster = await a.evaluate(()=>JSON.stringify(state.collaboration));
@@ -160,6 +159,7 @@ async function main() {
     },actors[1]);
     assert.deepEqual(companionCheck,{names:['JJ','JH','JH'],unchanged:true},'Linked companions count once without deleting financial records or namesakes');
     console.log('PASS browser: duplicate legacy membership heals on both devices; invite sheets, stable identity, role persistence, namesakes, rename/removal and offline reload verified');
+    const changePlace=async(page,name)=>{await page.click('#itineraryEditor [data-act=find]');await page.click('#itineraryFinder [data-act=manual]');await page.fill('#itineraryManualName',name);await page.fill('#itineraryLocationInput',name);await page.click('#itineraryManual [data-act=use]');await page.locator('#itineraryFinder').waitFor({state:'hidden'});};
     await a.evaluate(()=>startItineraryEdit(state.itineraryItems.find(item=>item.id==='legacy-delete')));
     await a.evaluate(()=>window.TripLog.persistence.stateStorage.whenSaved());
     await b.evaluate(async()=>{
@@ -167,8 +167,7 @@ async function main() {
       state.entries.find(entry=>entry.id==='legacy-fare').amount=1500;await saveAndRender();
     });
     await a.waitForFunction(()=>window.TripLogSyncRepository.cached(state.id).snapshot.entries.find(entry=>entry.id==='legacy-fare').amount===1500);
-    await a.locator('#itineraryChangePlace').click();await a.locator('#itineraryPlaceInput').fill('후시미이나리 변경 검증');await a.locator('#itineraryAddressApply').click();
-    await a.locator('#itineraryChangeName').click();await a.locator('#itineraryNameEdit').fill('후시미이나리 변경 검증');await a.locator('#itineraryNameForm [type="submit"]').click();
+    await changePlace(a,'후시미이나리 변경 검증');
     await a.locator('#itinerarySubmitButton').click();await a.locator('#itineraryEditor').waitFor({state:'hidden'});
     await b.waitForFunction(()=>state.itineraryItems.find(item=>item.id==='legacy-delete').place==='후시미이나리 변경 검증');
     assert.equal(await b.evaluate(()=>state.itineraryItems.find(item=>item.id==='legacy-delete').cost),1500,'Place edits preserve another device’s updated transit');
@@ -177,22 +176,20 @@ async function main() {
     assert.equal(await b.evaluate(()=>state.itineraryItems.find(item=>item.id==='legacy-delete').lat),undefined,'Changed places discard stale coordinates');
     // Exercise direct place replacement on another legacy coordinate record.
     await a.evaluate(()=>startItineraryEdit(state.itineraryItems.find(item=>item.id==='kyoto')));
-    await a.locator('#itineraryChangePlace').click();await a.locator('#itineraryPlaceInput').fill('교토역 변경 검증');await a.locator('#itineraryAddressApply').click();
-    await a.locator('#itineraryChangeName').click();await a.locator('#itineraryNameEdit').fill('교토역 변경 검증');await a.locator('#itineraryNameForm [type="submit"]').click();
+    await changePlace(a,'교토역 변경 검증');
     await a.locator('#itinerarySubmitButton').click();await a.locator('#itineraryEditor').waitFor({state:'hidden'});
     await b.waitForFunction(()=>state.itineraryItems.find(item=>item.id==='kyoto').place==='교토역 변경 검증');
     await a.evaluate(()=>startItineraryEdit(state.itineraryItems.find(item=>item.id==='legacy-delete')));
     await a.evaluate(()=>window.TripLog.persistence.stateStorage.whenSaved());
-    await a.locator('#itineraryExtraDetails > summary').click();
     await a.locator('#itineraryMemoInput').fill('삭제 실패 후에도 남을 입력');
     await a.evaluate(()=>{window.__deleteOriginalSave=window.TripLogSyncRepository.save;window.TripLogSyncRepository.save=async()=>{throw new Error('QuotaExceededError delete fixture');};});
-    await a.locator('#itineraryDeleteButton').click();await a.locator('#rdConfirmAccept').click();
-    await a.getByText('삭제를 저장하지 못했어요. 일정은 유지됩니다. 다시 시도해 주세요.',{exact:true}).waitFor();
-    await a.waitForFunction(()=>!document.querySelector('#itineraryDeleteButton').disabled);
+    await a.locator('#itineraryEditor [data-act=delete]').click();await a.locator('#rdConfirmAccept').click();
+    await a.locator('.sk-toast').filter({hasText:'실패'}).waitFor();
+    await a.waitForFunction(()=>!document.querySelector('#itineraryEditor [data-act=delete]').disabled);
     assert(await a.locator('#itineraryEditor').isVisible());assert.equal(await a.locator('#itineraryMemoInput').inputValue(),'삭제 실패 후에도 남을 입력');
     assert(await a.evaluate(()=>state.itineraryItems.some(item=>item.id==='legacy-delete')&&state.entries.some(entry=>entry.id==='legacy-fare')),'Failed delete restores the linked records');
     await a.evaluate(()=>{window.TripLogSyncRepository.save=window.__deleteOriginalSave;});
-    await a.locator('#itineraryDeleteButton').click();
+    await a.locator('#itineraryEditor [data-act=delete]').click();
     await a.locator('#rdConfirmAccept').click();
     await b.waitForFunction(()=>!state.itineraryItems.some(item=>item.id==='legacy-delete'),null,{timeout:8000});
     assert.equal(await a.evaluate(()=>window.TripLogSyncRepository.cached(state.id).conflicts.length),0,'Normalization must not manufacture delete conflicts');
@@ -202,7 +199,7 @@ async function main() {
     console.log('PASS browser: legacy-coordinate deletion removes exactly the itinerary, linked fare and progress on both devices');
     offline=true;
     await b.evaluate(()=>startItineraryEdit(state.itineraryItems.find(item=>item.id==='legacy-offline')));
-    await b.locator('#itineraryDeleteButton').click();await b.locator('#rdConfirmAccept').click();
+    await b.locator('#itineraryEditor [data-act=delete]').click();await b.locator('#rdConfirmAccept').click();
     await b.waitForFunction(()=>!state.itineraryItems.some(item=>item.id==='legacy-offline'));
     // The optimistic array updates before the IndexedDB write. Reload only
     // after the editor closes, which is the user-visible save completion.
@@ -215,7 +212,6 @@ async function main() {
     console.log('PASS browser: actual place changes preserve concurrent transit/money; failed delete keeps editor/input; offline legacy delete survives reload and reconnect');
     await a.evaluate(()=>{setActivePage('itinerary');startItineraryEdit(state.itineraryItems.find(i=>i.id==='kyoto'));});
     await a.locator('#itineraryMemoInput').fill('작성 중인 내 메모');
-    assert.equal(await a.locator('#itineraryVoucherFile').isDisabled(), true, 'New uploads are removed; legacy attachment remains readable');
     await b.evaluate(async()=>{state.itineraryItems[0].time='12:00';state.itineraryItems[0].endTime='13:00';await saveAndRender();});
     await a.waitForFunction(()=>window.TripLogSyncRepository.cached(state.id)?.base['itinerary:kyoto'].fields['g:schedule'].time==='12:00');
     assert.equal(await a.locator('#itineraryMemoInput').inputValue(),'작성 중인 내 메모');
@@ -232,13 +228,13 @@ async function main() {
     await a.waitForFunction(()=>state.itineraryItems.some(i=>i.id==='offline28'));
     console.log('PASS browser: local schedule survives reload and automatically converges on reconnect');
 
-    for(const page of pages){await page.evaluate(()=>window.TripLog.sync.statusUi.open());await page.getByRole('button',{name:'공동 메모',exact:true}).click();}
+    for(const page of pages){await page.evaluate(()=>window.TripLog.sync.statusUi.open('notes'));}
     await a.locator('#triplogSharedNote').fill('함께 작성하는 여행 메모');
     await b.waitForFunction(()=>document.querySelector('#triplogSharedNote')?.value==='함께 작성하는 여행 메모');
     await b.locator('#triplogSharedNote').fill('함께 작성하는 여행 메모\n둘째 날 예약');
     await a.waitForFunction(()=>document.querySelector('#triplogSharedNote')?.value.includes('둘째 날 예약'));
     console.log('PASS browser: shared Yjs note automatically reaches the other browser');
-    for(const page of pages)await page.getByRole('button',{name:'댓글·담당자',exact:true}).click();
+    for(const page of pages)await page.locator('#sync-menu-comments').click();
     await b.locator('#triplogCommentTarget').selectOption('kyoto');
     await b.locator('#triplogCommentText').fill('교토역에서 12시에 만나요.');
     await b.getByRole('button',{name:'댓글 남기기',exact:true}).click();
@@ -258,15 +254,14 @@ async function main() {
     });
     assert.ok(backup.unchanged&&backup.embedded&&backup.quarantined&&backup.documents>=2);assert.equal(backup.missing,0);
     console.log('PASS browser: attachments use separate commands; backup embeds cached bytes, notes and comments; restore preserves the original');
-    await b.getByRole('button',{name:'공동 메모',exact:true}).click();
-    await a.getByRole('button',{name:'복구 기록',exact:true}).click();
-    await a.locator('#triplogSyncStatus .sync-conflict').first().waitFor();
+    await b.locator('#sync-menu-notes').click();
+    await a.locator('#sync-menu-recovery').click();
+    await a.getByRole('button',{name:'저장 기록 열기',exact:true}).waitFor();
     const output=process.env.TRIPLOG_TEST_OUTPUT || artifactDirectory('sync');fs.mkdirSync(output,{recursive:true});
     await a.screenshot({path:path.join(output,'sync-recovery-desktop.png')});
     await b.screenshot({path:path.join(output,'sync-notes-mobile.png')});
-    await a.getByRole('button',{name:'닫기',exact:true}).last().click();
+    await a.locator('#triplogSyncStatus .sync-close').click();
     await a.evaluate(()=>{setActivePage('itinerary');startItineraryEdit(state.itineraryItems.find(i=>i.id==='kyoto'));});
-    await a.evaluate(()=>{document.querySelector('#itineraryExtraDetails').open=true;});
     await a.locator('#itineraryMemoInput').fill('저장 실패 시에도 유지할 입력');
     await a.evaluate(()=>{window.__originalSave=window.TripLogSyncRepository.save;window.TripLogSyncRepository.save=async()=>{throw new Error('QuotaExceededError fixture');};});
     await a.locator('#itinerarySubmitButton').click();
@@ -278,11 +273,11 @@ async function main() {
     await a.evaluate(async()=>{state.entries.push({id:'shared-meal',date:'2026-09-26',category:'식비',description:'공동 식사',amount:1001,payerKey:'leader'});state.companions.push({id:'traveler',name:'동행',individualSpent:0});await saveAndRender();});
     await b.waitForFunction(()=>state.entries.some(e=>e.id==='shared-meal'));
     await a.waitForFunction(()=>!window.TripLogSyncRepository.cached(state.id).queue.length);
-    for(const page of pages){await page.evaluate(()=>window.TripLog.sync.statusUi.open());await page.getByRole('button',{name:'정산 확정',exact:true}).click();}
-    await a.getByRole('button',{name:'이 계산으로 정산 확정',exact:true}).click();
+    for(const page of pages){await page.evaluate(()=>window.TripLog.sync.statusUi.open('settlement'));}
+    await a.locator('#triplogSyncStatus .rd-button:not([data-sync-tab])').filter({hasText:/^정산 확정$/}).click();
     await b.getByText(/현재 내용 확정됨/).waitFor();
     await a.evaluate(async()=>{state.entries.find(e=>e.id==='shared-meal').amount=1200;await saveAndRender();});
-    await b.getByText(/이전에 확정한 뒤 금액/).waitFor();
+    await b.getByText(/확정 후 금액/).waitFor();
     console.log('PASS browser: server settlement finalization is shared and later financial edits invalidate it');
     // Review fixtures use the real current base so UI decisions go through the
     // same repository, command queue and PostgreSQL CAS as ordinary edits.
@@ -298,51 +293,37 @@ async function main() {
           r.conflicts=[{id:'ui-review-time',source:'server',patches,snapshot:candidate,originalEntities:M.clone(r.base)}, {id:'ui-review-delete',source:'server',patches:removal,snapshot:deleted,originalEntities:M.clone(r.base)}];return r;
         });
       });
-      await page.getByRole('button',{name:'저장 상태',exact:true}).click();
-      await page.getByText('확인이 필요한 변경 2건',{exact:true}).waitFor();
-      assert.equal(await page.locator('#itineraryPageButton [data-sync-label]').textContent(),'확인 2건');
-      assert.equal(await page.locator('#sync-menu-status').getAttribute('aria-current'),'page');
-      assert.equal(await page.locator('.sync-review-card').count(),2);
-      assert.equal(await page.locator('.sync-review-card').first().locator('.is-local .sync-value').textContent(),'10:00');
-      assert.equal(await page.locator('.sync-review-card').first().locator('.is-shared .sync-value').textContent(),'12:00');
-      assert.equal(await page.locator('.sync-diagnostics').getAttribute('open'),null);
-      assert.equal(await page.locator('.sync-content pre').count(),0);
-      const dimensions=await page.locator('#triplogSyncStatus').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,height:el.clientHeight,viewport:innerHeight}));
+      await page.locator('#triplogSyncStatus .sync-close').click();
+      assert.match(await page.evaluate(()=>window.TripLog.sync.presentation.badge(window.TripLog.sync.controller.status(),window.TripLogSyncRepository.cached(state.id)).label),/2/);
+      await page.evaluate(()=>window.TripLog.features.settings.saving.open());await page.locator('#syncConflict').waitFor();
+      const sides=page.locator('#syncConflict [data-act=side][data-key*="g:schedule"]');
+      assert.match(await sides.first().innerText(),/10:00/);assert.match(await sides.last().innerText(),/12:00/);
+      const dimensions=await page.locator('#syncConflict').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,height:el.clientHeight,viewport:innerHeight}));
       assert(dimensions.scroll<=dimensions.width+1,'Dialog must not scroll horizontally');
       assert(dimensions.height<=dimensions.viewport,'Dialog must stay within viewport');
     }
-    await a.screenshot({path:path.join(output,'sync-design-desktop.png')});
-    await b.screenshot({path:path.join(output,'sync-design-mobile.png')});
     await b.setViewportSize({width:360,height:800});
-    await b.screenshot({path:path.join(output,'sync-design-mobile-360.png')});
-    assert(await b.locator('.sync-tabs').evaluate(el=>el.scrollWidth>el.clientWidth),'Mobile menu must scroll instead of wrapping');
-    await a.locator('.sync-diagnostics > summary').click();
-    await a.evaluate(()=>window.dispatchEvent(new CustomEvent('triplog:presence',{detail:{tripId:state.id,members:{}}})));
-    await a.locator('.sync-diagnostics[open]').waitFor();
-    await a.locator('.sync-review-card').first().getByRole('button',{name:'내 변경 적용',exact:true}).click();
+    // My time wins on one device, then the shared stop is kept over my removal.
+    await a.locator('#syncConflict [data-act=all][data-value=local]').click();await a.locator('#syncConflict [data-act=save]').click();
     await a.waitForFunction(()=>window.TripLogSyncRepository.cached(state.id).conflicts.length===1&&!window.TripLogSyncRepository.cached(state.id).queue.length);
     await b.waitForFunction(()=>state.itineraryItems.find(i=>i.id==='kyoto').time==='10:00');
-    await a.getByRole('button',{name:'공유 내용 사용',exact:true}).click();
-    await a.waitForFunction(()=>window.TripLogSyncRepository.cached(state.id).conflicts.length===0);
+    await a.locator('#syncConflict [data-act=all][data-value=server]').click();await a.locator('#syncConflict [data-act=save]').click();
+    await a.waitForFunction(()=>window.TripLogSyncRepository.cached(state.id).conflicts.length===0);await a.locator('#syncConflict').waitFor({state:'hidden'});
     assert(await a.evaluate(()=>state.itineraryItems.some(i=>i.id==='offline28')),'Shared choice must retain the item');
     const copiesBefore=await b.evaluate(async()=> (await window.TripLogSyncRepository.all()).length);
-    await b.locator('.sync-review-card').first().getByRole('button',{name:'내 사본 보관 후 공유 내용 사용',exact:true}).click();
+    await b.locator('#syncConflict [data-act=copy]').click();
     await b.waitForFunction(()=>window.TripLogSyncRepository.cached(state.id).conflicts.length===1);
     assert.equal(await b.evaluate(async()=> (await window.TripLogSyncRepository.all()).length),copiesBefore+1);
-    await b.getByRole('button',{name:'공유 내용 사용',exact:true}).click();
-    await b.waitForFunction(()=>window.TripLogSyncRepository.cached(state.id).conflicts.length===0);
-    await a.locator('.sync-close').click();
-    await a.locator('#itineraryPageButton').click();
-    await a.getByText('모두 저장됨',{exact:true}).last().waitFor();
-    assert.equal(await a.locator('#triplogSyncStatus').getAttribute('open'),'');
-    console.log('PASS browser: mockup desktop/mobile review, compact badge, correct comparisons, persistent disclosures, all three resolution choices and saved-state reopening');
-    await a.locator('.sync-close').click();
+    await b.locator('#syncConflict [data-act=all][data-value=server]').click();await b.locator('#syncConflict [data-act=save]').click();
+    await b.waitForFunction(()=>window.TripLogSyncRepository.cached(state.id).conflicts.length===0);await b.locator('#syncConflict').waitFor({state:'hidden'});
+    await a.evaluate(()=>window.TripLog.features.settings.saving.open());await a.locator('#syncSaved').waitFor();await a.keyboard.press('Escape');await a.locator('#syncSaved').waitFor({state:'hidden'});
+    console.log('PASS browser: conflict comparison on both sizes, my side, shared side, kept copy and saved state');
     await a.evaluate(()=>{setActivePage('itinerary');startItineraryEdit(state.itineraryItems.find(i=>i.id==='offline28'));});
-    await a.locator('#itineraryDeleteButton').click();
+    await a.locator('#itineraryEditor [data-act=delete]').click();
     await a.locator('#rdConfirmAccept').click();
     await b.waitForFunction(()=>!state.itineraryItems.some(i=>i.id==='offline28'));
-    await a.locator('#itineraryPageButton').click();await a.getByRole('button',{name:'변경 기록',exact:true}).click();
-    await a.getByRole('button',{name:'이 변경 되돌리기',exact:true}).first().click();
+    await a.evaluate(()=>window.TripLog.sync.statusUi.open('activity'));
+    await a.getByRole('button',{name:'되돌리기',exact:true}).first().click();
     await a.locator('#rdConfirmAccept').click();
     await b.waitForFunction(()=>state.itineraryItems.some(i=>i.id==='offline28'));
     await a.waitForFunction(()=>state.itineraryItems.some(i=>i.id==='offline28'));

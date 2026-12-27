@@ -61,10 +61,10 @@ async function fetchLatestExchangeRateToKrw(code = "JPY") {
   const response = await fetch(`https://api.frankfurter.dev/v1/latest?from=${encodeURIComponent(currency.code)}&to=KRW`, {
     cache: "no-store",
   });
-  if (!response.ok) throw new Error("환율 API 요청에 실패했습니다.");
+  if (!response.ok) throw new Error("환율 API 요청에 실패함");
   const data = await response.json();
   const unitRate = Number(data?.rates?.KRW || 0);
-  if (!unitRate) throw new Error("KRW 환율을 찾지 못했습니다.");
+  if (!unitRate) throw new Error("KRW 환율 못 찾음");
   return {
     rate: Number((unitRate * (currency.rateBase || 1)).toFixed(4)),
     date: data?.date || "",
@@ -84,7 +84,7 @@ function getEntryCurrency(entry) {
 
 function getPreferredCurrencyMeta(sourceState = state) {
   const liveCode = sourceState === state
-    ? els.settingsCurrencySelect?.value || els.currencySelect?.value
+    ? els.settingsCurrencySelect?.value
     : "";
   const fallback = getCurrencyMeta(sourceState?.currencyCode || liveCode || "JPY");
   return {

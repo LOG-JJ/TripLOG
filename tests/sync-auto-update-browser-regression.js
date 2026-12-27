@@ -64,7 +64,6 @@ async function main() {
     await b.goto(origin+'/Travel?page=itinerary');
     await b.waitForFunction(()=>document.documentElement.dataset.triplogInitialized==='true'&&window.TripLog.sync.controller.engine.status().active&&state.itineraryItems.some(i=>i.id==='retained-item'));
     await b.evaluate(()=>{setActivePage('itinerary');startItineraryEdit(state.itineraryItems.find(i=>i.id==='retained-item'));});
-    await b.locator('#itineraryExtraDetails').evaluate(el=>el.open=true);
     await b.locator('#itineraryMemoInput').fill('업데이트 도중 작성한 한글 입력');
     await b.waitForFunction(()=>window.TripLog.sync.drafts.inMemory(state.id).every(r=>r.persisted));
     version=1;

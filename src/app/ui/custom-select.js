@@ -222,7 +222,7 @@ function syncCustomSelect(select, options = {}) {
       searchBox.append(controlIcon('magnifying-glass'), search);
       list = document.createElement('div'); list.className = 'control-currency-list';
       list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '통화');
-      control.empty = controlSpan('control-search-empty', '검색 결과가 없습니다');
+      control.empty = controlSpan('control-search-empty', '검색 결과 없음');
       control.empty.hidden = true;
       control.results = controlSpan('control-sr-only');
       control.results.setAttribute('role', 'status');

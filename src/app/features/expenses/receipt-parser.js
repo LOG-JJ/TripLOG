@@ -109,16 +109,16 @@
     let amount = unique.length === 1 && unique[0] > 0 ? unique[0] : null;
     if (/\b(?:refund|refunded|return receipt)\b|환불|반품|返品/.test(text.toLowerCase()) || unique.some((value) => value < 0)) {
       amount = null;
-      warnings.push('환불·취소 영수증일 수 있습니다. 금액과 기존 지출을 직접 확인해 주세요.');
-    } else if (unique.length > 1) warnings.push('서로 다른 결제금액이 보입니다. 실제 결제한 금액을 입력해 주세요.');
-    else if (amount === null) warnings.push('최종 결제금액을 찾지 못했습니다. 원본을 보고 입력해 주세요.');
+      warnings.push('환불·취소 영수증일 수 있음. 금액과 기존 지출을 직접 확인');
+    } else if (unique.length > 1) warnings.push('서로 다른 결제금액이 보임. 실제 결제한 금액 입력');
+    else if (amount === null) warnings.push('최종 결제금액 못 찾음. 원본을 보고 입력');
     if (best.some((item) => Number.isFinite(item.confidence) && item.confidence < 65)) {
-      warnings.push('금액의 글자가 흐립니다. 숫자를 원본과 비교해 주세요.');
+      warnings.push('금액의 글자가 흐림. 원본과 숫자 비교');
     }
     const dateResult = parseReceiptDate(lines);
-    if (!dateResult.date) warnings.push(dateResult.ambiguous ? '날짜 표기가 모호합니다. 결제일을 확인해 주세요.' : '결제일을 찾지 못했습니다. 날짜를 확인해 주세요.');
+    if (!dateResult.date) warnings.push(dateResult.ambiguous ? '날짜 표기가 모호함. 결제일 확인' : '결제일 못 찾음. 날짜 확인');
     const currencyResult = detectCurrency(text);
-    if (!currencyResult.currency) warnings.push('통화를 확인해서 선택해 주세요. 통화 기호만으로는 확정하지 않습니다.');
+    if (!currencyResult.currency) warnings.push('통화를 확인해서 선택. 통화 기호만으로는 확정하지 않음');
 
     let merchant = '';
     const named = lines.find((line) => /^(?:상호|가맹점명|매장명|merchant)\s*[:：]/i.test(line.text));
@@ -133,7 +133,7 @@
     }
     let category = '기타';
     const categoryRules = [
-      ['식비', /카페|커피|식당|식사|라멘|김밥|치킨|베이커리|\bcaf[eé]\b|coffee|restaurant|bakery|カフェ|寿司|食堂|ラーメン/i],
+      ['식비', /카페|커피|식당|식사|라멘|김밥|치킨|베이커리|\bcaf[eé]\b|coffee|restaurant|bakery|カフェ|寿司|食堂|ラーメン|天ぷら|うどん|そば|丼|居酒屋|焼肉/i],
       ['교통', /택시|철도|주차|주유|\btaxi\b|parking|railway|タクシー|駐車|乗車/i],
       ['관광', /박물관|입장권|미술관|museum|admission|입장료|入場/i],
       ['쇼핑', /마트|편의점|백화점|쇼핑|market|store|shop|seven.eleven|7.eleven|lawson|ローソン|ファミリーマート/i],
@@ -143,7 +143,7 @@
     const card = /신용|체크카드|카드\s*(?:결제|승인)|\b(?:visa|mastercard|credit|debit|card)\b|クレジット|カード/i.test(text);
     const cash = /현금\s*(?:결제|영수증)|\bcash\b|現金/i.test(text);
     const paymentMethod = card === cash ? '' : card ? 'card' : 'cash';
-    if (!paymentMethod) warnings.push('결제 방식을 선택해 주세요.');
+    if (!paymentMethod) warnings.push('결제 방식 선택');
     return { merchant: merchant.slice(0, 44), date: dateResult.date, amount,
       currency: currencyResult.currency, category, paymentMethod, warnings, text };
   }

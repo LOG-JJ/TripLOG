@@ -1,7 +1,8 @@
 function pageUrl(page) {
   const url = new URL(location.href);
   url.searchParams.set('page', page);
-  if (page !== 'travel') url.searchParams.delete('travelTab');
+  if (page !== 'report') url.searchParams.delete('reportTab');
+  if (page !== 'travel') { url.searchParams.delete('travelTab'); url.searchParams.delete('travelTool'); }
   if (['overview', 'itinerary', 'travel', 'budget', 'settlement', 'report', 'settings'].includes(page) && typeof state !== 'undefined' && state.id) url.searchParams.set('trip', state.id);
   else url.searchParams.delete('trip');
   return url;
@@ -15,7 +16,8 @@ function setActivePage(page) {
   closeAllCustomDatePickers();
   closeAllCustomTimePickers();
   closeAllCustomSelects();
-  cancelItineraryDragSession();
+  if (activePage === "itinerary") window.TripLog.features.itinerary?.dayView?.leave();
+  if (activePage === "report") window.TripLog.features.reports?.workspace?.leave();
   if (activePage === "start" && nextPage !== "start") {
     window.TripLog.features.redesign?.workspace?.cancelTripEdit?.();
   }
@@ -28,6 +30,7 @@ function setActivePage(page) {
   if (nextUrl.href !== location.href) history.replaceState({page:nextPage},'',nextUrl);
 
   activePage = nextPage;
+  window.dispatchEvent(new Event("triplog:page"));
   window.clearTimeout(pageTransitionTimer);
   isPageTransitioning = false;
   els.pageStage.classList.remove("is-transitioning");

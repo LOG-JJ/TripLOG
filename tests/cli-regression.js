@@ -152,7 +152,17 @@ async function main() {
     await cli(['trip', 'leave', '--trip', serverId]);
     await cli(['trip', 'show', '--trip', serverId], { code: 3 });
     assert.equal((await cli(['trip', 'show', '--trip', serverId], { actor: fixture.actors[2] })).role, 'owner');
-    await cli(['dev', 'test', '--suite', 'sync', '--dry-run']); await cli(['dev', 'build', '--dry-run']);
+    const testHelp = await cli(['dev', 'test', '--help'], { json: false });
+    const listedSuites = testHelp.match(/dev test --suite (\S+)/)?.[1].split('|');
+    const expectedScripts = ['test', ...Object.keys(require('../package.json').scripts).filter(name => name.startsWith('test:') && name !== 'test:all')];
+    assert.deepEqual(listedSuites, expectedScripts.map(name => name === 'test' ? 'all' : name.slice('test:'.length)));
+    for (const suite of ['all', 'sync', 'terminal', 'terminal:visual', 'allocation', 'tools']) {
+      const plan = await cli(['dev', 'test', '--suite', suite, '--dry-run']);
+      assert.deepEqual(plan.command, ['npm', 'run', suite === 'all' ? 'test' : `test:${suite}`]);
+    }
+    const unknownSuite = await cli(['dev', 'test', '--suite', 'unknown', '--dry-run'], { code: 2 });
+    assert.equal(unknownSuite.code, 'USAGE');
+    await cli(['dev', 'build', '--dry-run']);
     await testDeploy();
     if (process.platform === 'win32') { const { protectedData } = require('../cli/lib/session-store'); const secret = Buffer.from('test-session-do-not-log'); assert((await protectedData(await protectedData(secret), true)).equals(secret)); }
     await fs.writeFile(path.join(out, 'result.json'), JSON.stringify({ passed: true, subprocessAssertions: assertions, cases: ['file roundtrip', 'atomic linked expense', 'real SQL conflicts', 'lost response retry', 'permission boundary', 'notes and comments', 'attachment transfer', 'backup restore', 'deployment scoping', 'Windows protected session'], at: new Date().toISOString() }, null, 2));

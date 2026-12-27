@@ -90,29 +90,6 @@ function buildSettlementTransactions(memberSummaries) {
   return transactions;
 }
 
-// Retained for older callers. The active UI edits allocations through the expense editor.
-function setSettlementEntrySplitMode(entryKey, mode) {
-  const settings = getSettlementSettings(), split = getEntrySplitSettings(entryKey, settings);
-  split.mode = mode === 'custom' ? 'custom' : 'equal';
-  const entry = getSettlementEntriesForSource({ id: 'current', state }).find(item => item.key === entryKey);
-  if (entry && split.mode === 'custom') seedEntryCustomShares(entry, getSettlementMembers(), split);
-  settings.itemSplits[entryKey] = split;
-  return saveAndRender();
-}
-
-function updateSettlementEntryShare(entryKey, memberKey, amount) {
-  const settings = getSettlementSettings(), split = getEntrySplitSettings(entryKey, settings);
-  split.mode = 'custom'; split.shares[memberKey] = Math.max(0, Math.round(Number(amount || 0)));
-  settings.itemSplits[entryKey] = split;
-  return saveAndRender();
-}
-
-function toggleSettlementEntrySplit(entryKey) {
-  const settings = getSettlementSettings();
-  settings.expandedEntryKey = settings.expandedEntryKey === entryKey ? '' : entryKey;
-  return saveAndRender();
-}
-
 window.TripLog.register('features.settlement.model', { getSettlementEntriesForSource, addSettlementAmount,
   getEqualMemberShares, getEntrySplitSettings, seedEntryCustomShares, getSettlementEntryAllocation,
-  buildSettlementModel, buildSettlementTransactions, setSettlementEntrySplitMode, updateSettlementEntryShare, toggleSettlementEntrySplit });
+  buildSettlementModel, buildSettlementTransactions });

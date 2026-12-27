@@ -71,7 +71,6 @@ async function main() {
       state.itineraryItems.push({ id: 'auth-kept-place', date: state.startDate, place: '보존할 일정' });
       await saveAndRender();
       startItineraryEdit(state.itineraryItems.find(item => item.id === 'auth-kept-place'));
-      document.querySelector('#itineraryExtraDetails').open = true;
     });
     await page.locator('#itineraryMemoInput').fill('갱신 중에도 유지할 초안');
     await page.waitForFunction(async () => (await window.TripLog.sync.drafts.list(state.id)).some(draft => draft.value.fields.itineraryMemoInput?.value === '갱신 중에도 유지할 초안'));
@@ -182,7 +181,7 @@ async function main() {
     const secondTab = await context.newPage();
     await secondTab.goto(origin + '/Travel?page=itinerary');
     await signedIn(secondTab);
-    await page.evaluate(() => document.querySelector('#settingsLogoutButton').click());
+    await page.evaluate(() => window.TripLog.features.collaboration.tripCollaboration.logout());
     await page.waitForFunction(() => document.documentElement.dataset.auth === 'locked');
     await secondTab.waitForFunction(() => document.documentElement.dataset.auth === 'locked');
     assert.deepEqual(logoutScopes, ['local'], 'Logout must not revoke other devices');

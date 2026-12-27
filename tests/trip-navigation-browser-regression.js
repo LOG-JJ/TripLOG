@@ -58,25 +58,28 @@ async function main() {
         };
         const before = getComputedStyle(node, "::before"), after = getComputedStyle(node, "::after");
         const icon = node.querySelector('.tl-nav-icon'), iconStyle = getComputedStyle(icon), label = node.querySelector('span'), labelStyle = getComputedStyle(label);
-        return { page: node.dataset.tripNav, label: label.textContent, button: box(node), icon: box(icon), mask: iconStyle.maskImage, text: box(label), typography: { size: labelStyle.fontSize, weight: labelStyle.fontWeight, lineHeight: labelStyle.lineHeight }, highlight: { top: before.top, height: before.height }, underline: { display: after.display, opacity: after.opacity }, popup: node.getAttribute("aria-haspopup") };
+        return { page: node.dataset.tripNav, label: label.textContent, button: box(node), icon: box(icon), drawn: icon.querySelectorAll('svg path').length, text: box(label), typography: { size: labelStyle.fontSize, weight: labelStyle.fontWeight, lineHeight: labelStyle.lineHeight }, highlight: { top: before.top, height: before.height }, underline: { display: after.display, opacity: after.opacity }, popup: node.getAttribute("aria-haspopup") };
       }));
       assert.deepEqual(geometry.map((n) => n.label), ["\uAC1C\uC694", "\uC77C\uC815", "\uC5EC\uD589", "\uC9C0\uCD9C", "\uB9AC\uD3EC\uD2B8"]);
+      const side = width >= 1200 && height >= 640;
       for (const row of geometry) {
         assert.equal(row.popup, null);
         assert(row.button.width >= 40 && row.button.height >= 40);
+        assert(row.drawn > 0, 'Every tab has its drawn icon');
+        assert.equal(row.typography.weight, row.page === 'travel' ? '800' : side ? row.typography.weight : '600', 'The current tab is emphasized');
+        if (side) {
+          assert(Math.abs(row.icon.x - geometry[0].icon.x) < 1 && Math.abs(row.text.x - geometry[0].text.x) < 1, 'The side column keeps one icon and one label edge');
+          assert(row.icon.x + row.icon.width <= row.text.x, 'Icons lead their labels');
+          assert.deepEqual([row.icon.width, row.typography.size], [23, '16px']);
+          continue;
+        }
         assert(Math.abs(row.icon.y - geometry[0].icon.y) < 1);
         assert(Math.abs(row.text.y - geometry[0].text.y) < 1);
         assert(Math.abs(row.icon.x + row.icon.width / 2 - row.button.x - row.button.width / 2) < 1);
-        assert.equal(row.icon.width, 28);
-        assert.equal(row.icon.height, 24);
-        assert.notEqual(row.mask, 'none');
-        assert(Math.abs(row.text.y - row.icon.y - row.icon.height - 4) < 0.5, 'Every icon/label gap follows the common grid');
-        assert.deepEqual(row.typography, { size: '12px', weight: '600', lineHeight: '16px' });
-        assert.equal(row.highlight.top, geometry[0].highlight.top);
-        assert.equal(row.highlight.height, geometry[0].highlight.height, "Travel uses the common selection height");
+        assert.deepEqual([row.icon.width, row.icon.height], [26, 26]);
+        assert(row.text.y >= row.icon.y + row.icon.height, 'Labels stay below their icons');
+        assert.equal(row.typography.size, '12px');
       }
-      assert.notEqual(geometry[2].underline.display, "none");
-      assert.equal(geometry[2].underline.opacity, "1");
       layouts.push({ width, height, geometry });
       await page.screenshot({ path: path.join(output, `travel-${width}x${height}.png`), animations: "disabled" });
       await go("report");
@@ -97,55 +100,50 @@ async function main() {
     await page.goForward();
     await waitPage("report");
     await noMenu();
-    await page.locator("#rdReportItineraryTab").click();
-    assert(await page.locator("#rdReportItinerary").isVisible());
-    await page.locator("#rdReportExpenseTab").click();
-    assert(await page.locator("#rdReportExpenses").isVisible());
-    await page.locator('#reportPage [data-rd-action="pdf-full"]').click();
-    await page.waitForFunction(() => document.querySelector("#rdPdf")?.open && !document.querySelector("#exSave")?.disabled && document.querySelector("#exPreview .ex-paper"));
-    await page.locator('#rdPdf [data-ex-action="close"]').click();
-    await page.locator("#rdPdf").waitFor({ state: "hidden" });
+    for (const value of ["itinerary", "expenses"]) {
+      const choice = page.locator(`#reportPage [data-act=tab][data-value=${value}]`).first();
+      await choice.click();
+      assert.equal(await choice.getAttribute("aria-selected"), "true");
+    }
+    await page.evaluate(() => window.TripLog.features.reports.pdf.open("expense"));
+    await page.locator("#reportPdf [data-act=save]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#reportPdf").waitFor({ state: "hidden" });
     await go("itinerary");
-    await page.locator('#itineraryList .timeline-edit[data-itinerary-action="edit"]').first().click();
-    await page.locator("#itineraryEditor").waitFor();
-    await page.locator("#itineraryExtraDetails > summary").click();
-    await page.locator("#itineraryMemoInput").fill("\uC800\uC7A5\uD558\uC9C0 \uC54A\uC740 \uD3B8\uC9D1 \uB0B4\uC6A9");
-    await page.locator('#itineraryEditor .tl-bottom-nav [data-trip-nav="report"]').click();
+    await page.evaluate(() => startItineraryEdit(state.itineraryItems[0]));
+    await page.locator("#itineraryMemoInput").fill("저장하지 않은 편집 내용");
+    await page.evaluate(() => window.TripLog.features.redesign.workspace.navigate("report"));
     await waitPage("report");
     await noMenu();
     await page.locator("#itineraryEditor").waitFor({ state: "hidden" });
     assert.deepEqual(await data(), baseline, "Direct navigation never submits an unfinished itinerary");
-    for (const [key, title] of [["today", "\uC624\uB298\uC758 \uC5EC\uD589"], ["wallet", "\uC608\uC57D \uC9C0\uAC11"], ["tools", "\uC5EC\uD589 \uB3C4\uAD6C"]]) {
+    const travelTab = (key) => page.locator(`#ttCompanion [data-act=tab][data-value=${key}]`).first();
+    for (const key of ["today", "wallet", "tools"]) {
       await go("travel");
-      await page.getByRole("tab", { name: title, exact: true }).click();
-      assert.equal(await page.locator("#ttCompanionTitle").innerText(), title);
+      await travelTab(key).click();
+      assert.equal(await travelTab(key).getAttribute("aria-selected"), "true");
       assert.equal(await page.locator(".tl-bottom-nav:visible").count(), 1);
       assert.equal(new URL(page.url()).searchParams.get("travelTab"), key);
     }
     await page.reload();
     await waitForApp(page);
-    assert.equal(await page.getByRole("tab", { name: "\uC5EC\uD589 \uB3C4\uAD6C", exact: true }).getAttribute("aria-selected"), "true");
-    await page.getByRole("tab", { name: "\uC5EC\uD589 \uB3C4\uAD6C", exact: true }).focus();
+    assert.equal(await travelTab("tools").getAttribute("aria-selected"), "true");
+    await travelTab("tools").focus();
     await page.keyboard.press("ArrowLeft");
-    assert.equal(await page.getByRole("tab", { name: "\uC608\uC57D \uC9C0\uAC11", exact: true }).getAttribute("aria-selected"), "true");
-    await page.locator("#rdMenuButton").click();
+    assert.equal(await travelTab("wallet").getAttribute("aria-selected"), "true");
+    await page.evaluate(() => window.TripLog.features.redesign.workspace.navigate("settings"));
     await waitPage("settings");
     await page.goBack();
     await waitPage("travel");
-    assert.equal(await page.getByRole("tab", { name: "\uC608\uC57D \uC9C0\uAC11", exact: true }).getAttribute("aria-selected"), "true");
+    assert.equal(await travelTab("wallet").getAttribute("aria-selected"), "true");
     await go("budget");
-    await page.locator('#budgetPage [data-rd-action="nav-settlement"]').click();
-    await waitPage("settlement");
+    await page.locator("[data-act=money-tab]:visible").last().click();
     assert.equal(await tab("budget").getAttribute("aria-current"), "page");
     await go("budget");
-    await page.locator('#budgetPage [data-rd-action="expense-new"]:visible').first().click();
-    await page.locator("#rdExpenseEditor").waitFor();
-    await page.locator('#rdExpenseEditor .rd-dialog-head [data-rd-action="close"]').click();
-    await page.locator("#rdExpenseEditor").waitFor({ state: "hidden" });
-    await page.locator('#budgetPage [data-rd-action="receipt-start"]').click();
-    await page.locator("#receiptDialog").waitFor();
-    await page.locator("#receiptCloseButton").click();
-    if (await page.locator("#rdExpenseEditor").isVisible()) await page.locator('#rdExpenseEditor .rd-dialog-head [data-rd-action="close"]').click();
+    await page.evaluate(() => { window.TripLog.features.expenses.sheet.open(); });
+    await page.locator("#expenseEditor").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#expenseEditor").waitFor({ state: "hidden" });
     await page.evaluate(() => {
       const click = (name) => document.querySelector(`.rd-nav [data-trip-nav="${name}"]`).click();
       click("report");
@@ -154,9 +152,10 @@ async function main() {
     });
     await waitPage("itinerary");
     await noMenu();
-    await page.locator("#rdMenuButton").click();
+    await page.evaluate(() => window.TripLog.features.redesign.workspace.navigate("settings"));
     await waitPage("settings");
-    await go("overview");
+    await page.evaluate(() => window.TripLog.features.redesign.workspace.navigate("overview"));
+    await waitPage("overview");
     await page.evaluate(() => history.replaceState({ ...history.state, tripNavigation: { group: "report", tripId: state.id } }, "", location.href));
     await page.reload();
     await waitForApp(page);

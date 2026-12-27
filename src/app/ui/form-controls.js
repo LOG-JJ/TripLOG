@@ -4,7 +4,7 @@ const openFormPopups = new Map();
 // remain the source of truth for validation, existing listeners and persistence.
 (() => {
   let ready = false, nextId = 0;
-  const selector = 'select:not([multiple]), input[type="date"], input[type="time"]';
+  const selector = 'select:not([multiple]):not([data-native]), input[type="date"], input[type="time"]';
   function enhance(root, syncExisting = false) {
     if (!(root instanceof Element) && root !== document) return;
     const inputs = root.matches?.(selector) ? [root] : [];
@@ -54,7 +54,7 @@ const openFormPopups = new Map();
       event.preventDefault();
       control.button.setAttribute('aria-invalid', 'true');
       control.button.focus({ preventScroll: true });
-      showToast(`${control.button.getAttribute('aria-label') || '입력값'}을 확인해 주세요.`);
+      showToast(`${control.button.getAttribute('aria-label') || '입력값'} 확인`);
     }, true);
     document.addEventListener('close', () => {
       closeAllCustomDatePickers(); closeAllCustomTimePickers(); closeAllCustomSelects();
