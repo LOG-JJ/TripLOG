@@ -373,8 +373,10 @@
       return stop.place || coords ? buildNaverDirectionsLink([stop]).external : '';
     }
     const validCoord = item.lat !== null && item.lat !== undefined && item.lat !== '' && item.lon !== null && item.lon !== undefined && item.lon !== '' && Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lon)) && Math.abs(Number(item.lat)) <= 90 && Math.abs(Number(item.lon)) <= 180;
-    const destination = validCoord ? `${Number(item.lat)},${Number(item.lon)}` : [item.location || item.place, trip.city, trip.country].filter(Boolean).join(' ');
-    return destination ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}` : '';
+    const coords = typeof getBestRouteCoordinates === 'function' ? getBestRouteCoordinates(item) : validCoord ? item : null;
+    const destination = coords ? [Number(coords.lat), Number(coords.lon)].join(',') : [...new Set([item.place, item.location, trip.city, trip.country].filter(value => value && !/^https?:/i.test(value)))].join(' ');
+    const placeId = typeof getRouteGooglePlaceId === 'function' && getRouteGooglePlaceId(item);
+    return destination ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination) + (placeId ? '&destination_place_id=' + encodeURIComponent(placeId) : '') : '';
   }
   function utcTime(date, time, timeZone) {
     if (!validDate(date) || minutes(time) === null) throw new Error('날짜 또는 시간이 올바르지 않아요.');

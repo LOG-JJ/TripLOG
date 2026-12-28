@@ -3,13 +3,13 @@ const PLACE_LOOKUP_BUDGET_MS = 24000;
 
 // Looks a place up within the time a person waits. An empty list still lets
 // the words themselves be searched on the map.
-async function lookUpPlaces(query, controller) {
-  const key = [buildGoogleMapsSearchContext(), query].join('|');
+async function lookUpPlaces(query, controller, { allowGoogle = false } = {}) {
+  const key = [allowGoogle, state.id, state.countryCode, buildGoogleMapsSearchContext(), query].join('|');
   if (placeSearchResultCache.has(key)) return placeSearchResultCache.get(key);
   let timer;
   try {
     const results = await Promise.race([
-      fetchPlaceSearchResults(query, controller),
+      fetchPlaceSearchResults(query, controller, { allowGoogle }),
       new Promise(resolve => { timer = setTimeout(() => { resolve([]); controller.abort(); }, PLACE_LOOKUP_BUDGET_MS); }),
     ]);
     if (results.length) {
@@ -22,7 +22,7 @@ async function lookUpPlaces(query, controller) {
   } finally { clearTimeout(timer); }
 }
 
-async function fetchPlaceSearchResults(query, controller) {
+async function fetchPlaceSearchResults(query, controller, { allowGoogle = false } = {}) {
   const coordinateCandidate = createCoordinateTextPlaceCandidate(query);
   if (coordinateCandidate) return [coordinateCandidate];
 
@@ -32,23 +32,24 @@ async function fetchPlaceSearchResults(query, controller) {
     const link = await finder.openLink(query, controller.signal);
     if (!link || controller.signal.aborted) return [];
     if (Number.isFinite(link.lat)) return [{ id: `coordinate-text:${link.lat},${link.lon}`, place: link.name || "지도 좌표", location: link.address || link.name || `위도 ${link.lat}, 경도 ${link.lon}`,
-      mapQuery: link.name ? link.url : `${link.lat},${link.lon}`, lat: link.lat, lon: link.lon, type: "직접 좌표", source: "coordinate-text", precision: "exact" }];
+      mapQuery: link.url, placeId: getRouteGooglePlaceId({ mapQuery: link.url }), lat: link.lat, lon: link.lon, type: "직접 좌표", source: "coordinate-text", precision: "exact" }];
     if (!link.name) return [];
     query = link.name; linkAddress = link.address;
   }
 
-  const googleResults = await fetchGooglePlacesPlaceSearchResults(query, controller);
+  const googleResults = allowGoogle && hasGoogleGeocodingApiKey() ? await fetchGooglePlacesPlaceSearchResults(query, controller) : [];
   if (controller.signal.aborted) return [];
   if (googleResults.some(hasPlaceSearchCoordinates)) return googleResults;
 
   // Both kinds of map search at once: one knows the Korean name, the other the
   // sign on the door. Whichever fits first is enough.
   const sign = finder.list(query, controller.signal).then(rows => rows.map(row => ({ id: `osm:${row.lat},${row.lon}`, place: query, location: [row.title, row.address].filter(Boolean).join(", "),
-    lat: row.lat, lon: row.lon, type: "지도 검색", source: "nominatim-search" }))).catch(() => []);
+    lat: row.lat, lon: row.lon, rough: row.rough || !row.exact, type: "지도 검색", source: "nominatim-search" }))).catch(() => []);
   const named = (async () => {
     for (const searchQuery of [...new Set([query, ...(linkAddress ? [linkAddress] : buildPlaceSearchQueries(query))])].slice(0, 2)) {
       if (controller.signal.aborted) return [];
-      const results = (await fetchNominatimPlaceSearchResults(searchQuery, controller).catch(() => [])).filter(hasPlaceSearchCoordinates);
+      const results = (await fetchNominatimPlaceSearchResults(searchQuery, controller).catch(() => []))
+        .filter(row => hasPlaceSearchCoordinates(row) && window.TripLog.services.maps.placeMatch.compatibleResult(query, row.type));
       if (results.length) return results;
     }
     return [];
@@ -58,7 +59,7 @@ async function fetchPlaceSearchResults(query, controller) {
   const results = quick.length ? quick : await sign;
   if (results.length) return results;
 
-  return controller.signal.aborted ? [] : fetchKnowledgePlaceSearchResults(query, controller);
+  return controller.signal.aborted || window.TripLog.services.maps.placeMatch.facility(query) ? [] : fetchKnowledgePlaceSearchResults(query, controller);
 }
 
 function createCoordinateTextPlaceCandidate(query) {
@@ -69,6 +70,7 @@ function createCoordinateTextPlaceCandidate(query) {
   return {
     id: `coordinate-text:${coords.lat},${coords.lon}`,
     place: placeName,
+    placeId: getRouteGooglePlaceId({ mapQuery: query }),
     location: `위도 ${coords.lat}, 경도 ${coords.lon}`,
     mapQuery: `${coords.lat},${coords.lon}`,
     lat: coords.lat,
@@ -96,7 +98,15 @@ async function fetchGooglePlacesPlaceSearchResults(query, controller) {
     signal: controller.signal,
   });
 
-  return candidates.map((candidate) => ({
+  const country = getExpectedTripCountryCode(), city = normalizePlaceAlias(state.city);
+  const normalized = normalizePlaceAlias(query), terms = query.trim().split(/\s+/).map(normalizePlaceAlias).filter(t => t.length > 1);
+  const score = row => {
+    const name = normalizePlaceAlias(row.name), address = normalizePlaceAlias(row.location);
+    return (name === normalized ? 40 : 0) + (city && address.includes(city) ? 10 : 0)
+      + terms.filter(term => name.includes(term) || address.includes(term)).length * 18;
+  };
+  return candidates.filter(row => !country || !row.countrycode || row.countrycode === country)
+    .sort((a, b) => score(b) - score(a)).map((candidate) => ({
     id: `google-places:${candidate.placeId || candidate.location || `${candidate.lat},${candidate.lon}`}`,
     place: candidate.name || query,
     location: candidate.location || query,
@@ -110,7 +120,7 @@ async function fetchGooglePlacesPlaceSearchResults(query, controller) {
   }));
 }
 
-async function fetchNominatimPlaceSearchResults(query, controller) {
+async function fetchNominatimPlaceSearchResults(query, controller, near = null) {
   const url = new URL("https://nominatim.openstreetmap.org/search");
   url.searchParams.set("format", "jsonv2");
   url.searchParams.set("addressdetails", "1");
@@ -124,6 +134,10 @@ async function fetchNominatimPlaceSearchResults(query, controller) {
     url.searchParams.set("countrycodes", "kr");
   }
   url.searchParams.set("q", query);
+  if (near) {
+    const { lat, lon } = near;
+    url.searchParams.set('viewbox', [lon - .4, lat + .4, lon + .4, lat - .4].join(','));
+  }
 
   await waitForNominatimSlot();
   const response = await fetchWithTimeout(url.toString(), {

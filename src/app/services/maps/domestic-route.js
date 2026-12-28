@@ -61,11 +61,7 @@ function pickDomesticRouteCandidate(candidates, item, trip) {
 async function lookupDomesticRouteStop(item, trip) {
   const queries = buildDomesticRouteQueries(item, trip);
   if (!queries.length) return null;
-  if (typeof hasGoogleGeocodingApiKey === 'function' && hasGoogleGeocodingApiKey()) {
-    const candidates = await fetchGooglePlacesTextSearchCandidates(queries[0], { context: domesticRouteContext(item, trip) });
-    const google = pickDomesticRouteCandidate(candidates, item, trip);
-    if (google) return google;
-  }
+  // Automatic directions lookups use the public geocoder only.
   for (const query of queries) {
     await waitForNominatimSlot();
     const url = new URL('https://nominatim.openstreetmap.org/search');

@@ -73,4 +73,11 @@ assert.equal(JSON.stringify(booked), frozen, 'Nothing here writes to the trip it
   assert.deepEqual(route.days[1].stops.map(row => [row.name, Boolean(row.bed)]), [['호텔', true], ['tower', false], ['hotel', true]]);
   assert(route.missing.some(row => row.name === 'nowhere')); assert(!R.valid({ lat: 0, lon: 0 }) && !R.valid({ lat: 91, lon: 1 }));
 }
+{
+  const items = ['bakery','coffee','again','unknown','gallery'].map((name, i) => stop(name, day(2), (10+i) + ':00', ''));
+  const positions = { bakery: 35.68, coffee: 35.6804, again: 35.68, gallery: 35.69 };
+  const route = R.build(view(trip(items)), { point: item => ({ lat: positions[item.id], lon: 139.76 }), home: () => null, colors: ['#111'] });
+  assert.deepEqual(route.days[1].stops.map(p => p.mark.no), [1, 2, 3, 5], 'neighbour and revisit both keep their own visit number');
+  assert.equal(route.days[1].legs.length, 2, 'do not draw a direct path over a missing stop');
+}
 console.log('PASS glance: lanes, midnight, long trips, moves, day swaps, linked bookings and expenses, undo and routes.');

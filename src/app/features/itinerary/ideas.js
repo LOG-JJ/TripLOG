@@ -31,7 +31,19 @@
   }
 
   /* ---- Bringing places in ---- */
-  const have = () => new Map((state.itineraryItems || []).filter(item => item.place && !item.reservationStayDate).map(item => [T.same(item.place), item]));
+  const identity = row => {
+    const name = T.same(row.name || row.place || '');
+    if (Number.isFinite(row.lat) && Number.isFinite(row.lon)) return [name, row.lat.toFixed(5), row.lon.toFixed(5)].join('|');
+    return name || row.url;
+  };
+  const have = () => {
+    const known = new Map();
+    for (const item of state.itineraryItems || []) if (item.place && !item.reservationStayDate) {
+      known.set(T.same(item.place), item);
+      known.set(identity(item), item);
+    }
+    return known;
+  };
   function source() {
     const body = take.tab === 'link' ? `<label class="row g8 pl14 pr4 bg-white b mt12" style="height:52px;border-radius:15px">${ic('link', 21, 'yellow')}<input class="sk-input grow f15 w6" type="url" inputmode="url" data-in="link" data-enter="read" value="${esc(take.link)}" placeholder="지도 링크" aria-label="지도 링크" maxlength="4000" autocomplete="off">${take.link ? ib('x', '링크 지우기', { i: 18, at: act('wipe') }) : `<button type="button" class="btn f14 w7 px10" style="height:44px" ${act('paste')}>붙여넣기</button>`}</label>`
       : take.tab === 'shot' ? `<label class="btn rel g8 mt12 w100" style="height:52px;border-radius:15px;border:2px dashed ${C.edge};cursor:pointer">${ic('photo', 22, 'pink')}<span class="f15 w7 cut">${esc(take.name || '캡처 고르기')}</span><input type="file" accept="image/*" data-in="shot" aria-label="캡처 고르기" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer"></label>`
@@ -47,30 +59,32 @@
     return `<div class="rel bg-white b" style="border-radius:8px;${hard};padding:20px 16px 16px"><span class="abs bg-pink" style="left:50%;top:-11px;width:84px;height:22px;margin-left:-42px;opacity:.92;transform:rotate(-2deg);border:${bd}"></span>${title ? `<div class="f17 w8 keep">${esc(title)}</div>` : ''}<div class="f15 ${title ? 'mt8' : ''} keep" style="line-height:29px;white-space:pre-line;max-height:232px;overflow:auto;overflow-wrap:anywhere">${html}${esc(body.slice(at))}</div></div>`;
   }
   function found(w, side) {
-    const known = have(), fresh = take.rows.filter(row => !known.has(T.same(row.name))), old = take.rows.filter(row => known.has(T.same(row.name))), chosen = fresh.filter(row => row.on !== false), head = (label, n) => `<h2 class="m0 row g8 f18 w8 lh26 mb10">${label}${S.count(n)}</h2>`, note = post(), pages = take.pages || 0;
-    const lists = `${take.busy ? `<p class="m0 row g8 f15 w7" role="status">${ic('search', 20, 'yellow')}${esc(take.busy)}</p>` : ''}${fresh.length ? `${head('찾은 곳', fresh.length)}<div class="col g10">${fresh.map(row => { const look = G.look({ place: row.name, theme: T.theme(row.name) }, state), on = row.on !== false; return P.card(w, { name: row.name || '지도에서 고른 위치', art: look.art, tone: look.tone, h: 68, on, at: `${act('pick', { n: take.rows.indexOf(row) })} role="checkbox" aria-checked="${on}"`, time: row.area || row.busy ? `<span class="row g4 f14 c-sub">${ic('pin', 16, 'pink')}<span class="cut">${esc(row.area || '찾는 중')}</span></span>` : '', r: `<span class="no row" style="padding-right:12px;pointer-events:none">${S.ck(on, 30)}</span>` }); }).join('')}</div>` : ''}${old.length ? `<div style="margin-top:${fresh.length ? 22 : 0}px">${head('이미 있는 곳', old.length)}<div class="col g10">${old.map(row => { const item = known.get(T.same(row.name)), look = G.look(item, state), day = item.date && dayOf(item.date); return P.card(w, { name: G.place(item), art: look.art, tone: look.tone, h: 56, done: true, r: `<span class="no row g6" style="padding-right:13px">${day ? `${P.seal(day, 28, 14)}${big(P.shortDate(day), 17)}` : ic('heart', 25, 'pink')}</span>` }); }).join('')}</div></div>` : ''}${fresh.length ? `<div class="mt22">${B(chosen.length ? `${chosen.length}곳 담기` : '담을 곳 선택', { icon: 'heart', ifill: 'pink', cls: 'w100', at: act('take'), off: !chosen.length || take.saving })}</div>` : ''}`;
+    const known = have(), fresh = take.rows.filter(row => !known.has(identity(row))), old = take.rows.filter(row => known.has(identity(row))), chosen = fresh.filter(row => row.on !== false), head = (label, n) => `<h2 class="m0 row g8 f18 w8 lh26 mb10">${label}${S.count(n)}</h2>`, note = post(), pages = take.pages || 0;
+    const lists = `${take.busy ? `<p class="m0 row g8 f15 w7" role="status">${ic('search', 20, 'yellow')}${esc(take.busy)}</p>` : ''}${fresh.length ? `${head('찾은 곳', fresh.length)}<div class="col g10">${fresh.map(row => { const look = G.look({ place: row.name, theme: T.theme(row.name) }, state), on = row.on !== false; return P.card(w, { name: row.name || '지도에서 고른 위치', art: look.art, tone: look.tone, h: 68, on, at: `${act('pick', { n: take.rows.indexOf(row) })} role="checkbox" aria-checked="${on}"`, time: row.area || row.busy ? `<span class="row g4 f14 c-sub">${ic('pin', 16, 'pink')}<span class="cut">${esc(row.area || '찾는 중')}</span></span>` : '', r: `<span class="no row" style="padding-right:12px;pointer-events:none">${S.ck(on, 30)}</span>` }); }).join('')}</div>` : ''}${old.length ? `<div style="margin-top:${fresh.length ? 22 : 0}px">${head('이미 있는 곳', old.length)}<div class="col g10">${old.map(row => { const item = known.get(identity(row)), look = G.look(item, state), day = item.date && dayOf(item.date); return P.card(w, { name: G.place(item), art: look.art, tone: look.tone, h: 56, done: true, r: `<span class="no row g6" style="padding-right:13px">${day ? `${P.seal(day, 28, 14)}${big(P.shortDate(day), 17)}` : ic('heart', 25, 'pink')}</span>` }); }).join('')}</div></div>` : ''}${fresh.length ? `<div class="mt22">${B(chosen.length ? `${chosen.length}곳 담기` : '담을 곳 선택', { icon: 'heart', ifill: 'pink', cls: 'w100', at: act('take'), off: !chosen.length || take.saving })}</div>` : ''}`;
     const none = !take.busy && !take.rows.length && (take.text.trim() || pages) ? `<div class="row g12">${S.picture('travel', 84)}<div class="grow"><div class="f16 w8">찾은 곳 없음</div><div class="f14 c-sub">${pages ? '웹 글은 내용을 복사해 글 탭에' : '장소 이름을 한 줄에 하나씩'}</div>${pages ? `<div class="mt8">${B('글 붙여넣기', { k: 'w', h: 44, fs: 14, icon: 'edit', ifill: 'mint', at: act('tab', { value: 'text' }) })}</div>` : ''}</div></div>` : '';
     return side ? `${note ? `<div class="mt28">${note}</div>` : ''}<div class="mt24">${lists}${none}</div>` : `${note ? `<section class="mt18" style="background:#CDEBFB;border-top:${bd};border-bottom:${bd};padding:28px 16px 24px">${note}</section>` : ''}<section class="px16 pt20">${lists}${none}</section>`;
   }
   const Finder = () => window.TripLog.services.maps.placeFinder;
   // Names first, then where they are, one lookup at a time.
   async function read() {
-    const run = ++job, trip = state.id, text = take.tab === 'link' ? take.link : take.text, before = new Map(take.rows.map(row => [T.same(row.name || row.url), row]));
+    const run = ++job, trip = state.id, text = take.tab === 'link' ? take.link : take.text, before = new Map(take.rows.map(row => [row.url || identity(row), row]));
     take.pages = T.links(text).filter(row => row.kind === 'page' || !row.name && !Number.isFinite(row.lat) && !Finder().isShort(row.url)).length;
-    take.rows = (take.tab === 'link' ? T.links(text).filter(row => row.kind === 'map' && (row.name || Number.isFinite(row.lat) || Finder().isShort(row.url))) : T.find(text)).map(({ kind, ...row }) => before.get(T.same(row.name || row.url)) || { ...row, on: true });
+    take.rows = (take.tab === 'link' ? T.links(text).filter(row => row.kind === 'map' && (row.name || Number.isFinite(row.lat) || Finder().isShort(row.url))) : T.find(text)).map(({ kind, ...row }) => before.get(row.url || identity(row)) || { ...row, on: true });
     draw();
     const known = have();
-    for (const row of [...take.rows]) {
-      if (row.name || Number.isFinite(row.lat) || !Finder().isShort(row.url)) continue;
-      const at = await Finder().openLink(row.url); if (run !== job || state.id !== trip) return;
-      if (at && (at.name || Number.isFinite(at.lat))) Object.assign(row, { name: at.name, ...(Number.isFinite(at.lat) ? { lat: at.lat, lon: at.lon } : {}) }); else { take.rows.splice(take.rows.indexOf(row), 1); take.pages++; }
+    const links = take.rows.filter(row => !row.name && !Number.isFinite(row.lat) && Finder().isShort(row.url));
+    await Finder().resolveLinks(links.map(row => ({ row, link: row.url })), { onLink({ row }, at) {
+      if (run !== job || state.id !== trip) return;
+      if (at && (at.name || Number.isFinite(at.lat))) Object.assign(row, { name: at.name, ...(Number.isFinite(at.lat) ? { lat: at.lat, lon: at.lon } : {}) });
+      else { take.rows.splice(take.rows.indexOf(row), 1); take.pages++; }
       draw();
-    }
+    } });
+    if (run !== job || state.id !== trip) return;
     for (const row of take.rows) {
-      if (row.asked || Number.isFinite(row.lat) || !row.name || known.has(T.same(row.name))) continue;
+      if (row.asked || Number.isFinite(row.lat) || !row.name || known.has(identity(row))) continue;
       row.busy = true; if (run === job) draw();
-      const [place] = await window.TripLog.features.itinerary.placeSearch.lookUpPlaces(row.name, new AbortController());
-      row.busy = false; row.asked = true; if (place) { row.place = place; row.area = P.area({ place: row.name, location: place.location }); }
+      const results = await window.TripLog.features.itinerary.placeSearch.lookUpPlaces(row.name, new AbortController()), [place] = results;
+      row.busy = false; row.asked = true; if (place && !place.rough && place.source !== 'knowledge-search' && (place.source === 'coordinate-text' || T.same(place.place) === T.same(row.name) && results.length === 1)) { row.place = place; row.area = P.area({ place: row.name, location: place.location }); }
       if (run !== job || state.id !== trip) return; draw();
     }
   }
@@ -87,10 +101,10 @@
   }
   async function save() {
     if (!canEdit() || take.saving) return;
-    const known = have(), rows = take.rows.filter(row => row.on !== false && !known.has(T.same(row.name))); if (!rows.length) return;
+    const known = have(), rows = take.rows.filter(row => row.on !== false && !known.has(identity(row))); if (!rows.length) return;
     const now = Date.now(), items = rows.map((row, i) => {
       const at = row.place || {}, lat = Number.isFinite(row.lat) ? row.lat : at.lat, lon = Number.isFinite(row.lon) ? row.lon : at.lon, name = row.name || '지도에서 고른 위치', location = at.location || (Number.isFinite(lat) && !row.name ? `위도 ${lat}, 경도 ${lon}` : name);
-      const item = { id: createId(), date: '', time: '', endTime: '', place: name, location, mapQuery: at.mapQuery || '', memo: '', theme: T.theme(name), trans: 'none', transits: [{ trans: 'none', duration: 0, cost: 0, memo: '' }], duration: 0, cost: 0, syncExpense: true, expenseId: null, voucherName: '', voucherCode: '', voucherFile: null, voucherFileName: null, coordinateSource: '', coordinateSignature: '', coordinatePrecision: '', coordinateAddress: '', googlePlaceId: at.placeId || '', createdAt: now + i };
+      const item = { id: createId(), date: '', time: '', endTime: '', place: name, location, mapQuery: row.url || at.mapQuery || '', memo: '', theme: T.theme(name), trans: 'none', transits: [{ trans: 'none', duration: 0, cost: 0, memo: '' }], duration: 0, cost: 0, syncExpense: true, expenseId: null, voucherName: '', voucherCode: '', voucherFile: null, voucherFileName: null, coordinateSource: '', coordinateSignature: '', coordinatePrecision: '', coordinateAddress: '', googlePlaceId: at.placeId || '', createdAt: now + i };
       if (isValidLatLng(parseFloat(lat), parseFloat(lon))) Object.assign(item, { lat, lon, coordinateSource: Number.isFinite(row.lat) ? 'coordinate-text' : at.source || '', coordinatePrecision: Number.isFinite(row.lat) ? 'exact' : at.precision || '', coordinateAddress: location, coordinateSignature: buildItemCoordinateSignature(item) });
       return item;
     });

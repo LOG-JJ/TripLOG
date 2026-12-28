@@ -8,7 +8,7 @@ function buildPlaceMapUrl(item = {}) {
   const url = new URL('https://www.google.com/maps/search/');
   url.searchParams.set('api', '1');
   url.searchParams.set('query', buildGoogleMapPreviewQuery(item, item.location || item.place));
-  const placeId = isGoogleSearchOnlyItem(item) ? '' : item.googlePlaceId || item.placeId;
+  const placeId = getRouteGooglePlaceId(item);
   if (placeId) url.searchParams.set('query_place_id', placeId);
   return url.toString();
 }
@@ -23,9 +23,9 @@ function buildTripMapRouteUrls(items, options = {}) {
 }
 
 function buildGoogleMapPreviewQuery(item = {}, fallback = '') {
-  const coords = extractLatLngFromItineraryItem(item)
-    || getItemLatLng(item, { requireSignature: !item.source });
+  const coords = getBestRouteCoordinates(item, { requireSignature: !item.source });
   if (coords) return formatLatLngForQuery(coords);
+  if (item.coordinateSignature && !hasMatchingCoordinateSignature(item)) return buildCleanRouteQuery(item);
   const mapQuery = String(item.mapQuery || fallback || '').trim();
   if (/^https?:\/\//i.test(mapQuery)) {
     try {
@@ -131,10 +131,14 @@ function buildGoogleMapsRouteUrls(items, { travelMode } = {}) {
   external.searchParams.set("api", "1");
   external.searchParams.set("origin", origin);
   external.searchParams.set("destination", destination);
-  const mode = ['transit', 'walking'].includes(travelMode) ? travelMode : '';
+  const ids = items.map(getRouteGooglePlaceId);
+  if (ids[0]) external.searchParams.set('origin_place_id', ids[0]);
+  if (ids.at(-1)) external.searchParams.set('destination_place_id', ids.at(-1));
+  const mode = ['transit', 'walking', 'driving', 'bicycling'].includes(travelMode) ? travelMode : '';
   if (mode) external.searchParams.set('travelmode', mode);
   if (waypoints.length > 0) {
     external.searchParams.set("waypoints", waypoints.join("|"));
+    if (ids.length === queries.length && ids.slice(1, -1).every(Boolean)) external.searchParams.set('waypoint_place_ids', ids.slice(1, -1).join('|'));
   }
 
   const embed = new URL("https://www.google.com/maps");
@@ -145,7 +149,7 @@ function buildGoogleMapsRouteUrls(items, { travelMode } = {}) {
   embed.searchParams.set("hl", "ko");
   embed.searchParams.set("output", "embed");
   // Key-free directions embed, with an official Maps URL as the fallback.
-  if (mode) embed.searchParams.set('dirflg', mode === 'walking' ? 'w' : 'r');
+  if (mode) embed.searchParams.set('dirflg', { walking: 'w', transit: 'r', driving: 'd', bicycling: 'b' }[mode]);
 
   return {
     embed: embed.toString(),

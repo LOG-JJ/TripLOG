@@ -26,11 +26,97 @@ const find = (names, group = 'day') => M.choose(names.map(name => ({ name, group
   by(find(['가마쿠라역'])[0], 35.3192, 139.5504, 'a station, not a shop of that name'); by(find(['요코하마 아카렌가 창고'])[0], 35.4524, 139.6429, 'a translated name');
   assert.equal(find(['산토리니 와인바'])[0], null, 'nothing alike stays unknown');
   assert.equal(find(['이치란 아사쿠사점'])[0].rough, true, 'only the district is known, and it says so');
+  /* A bridge by what it is, never the far district that shares half its name. */
+  const quarter = spot(35.8926, 139.6321, { name: '新都心', 'name:en': 'Shintoshin', place: 'quarter' }), bridge = spot(35.6932, 139.6974, { name: '新都心歩道橋', 'name:en': 'Shintoshin pedestrian overpass', highway: 'pedestrian' }), station = spot(35.6896, 139.7006, { name: '新宿駅', railway: 'station' });
+  for (const name of ['신토신육교', '신토신 육교']) {
+    by(M.choose([{ name, group: 'd' }], [quarter, bridge, station], at)[0], 35.6932, 139.6974, name); assert.equal(M.choose([{ name, group: 'd', friends: [{ lat: 35.6896, lon: 139.7006 }] }], [quarter, station], at)[0], null, 'too far from that day to be it');
+    assert(M.requests([name], at).every(({ body }) => /pedestrian/.test(decodeURIComponent(body))));
+  }
   assert(M.list('돈키호테', elements, at).length === 2, 'every branch to choose from');
 
+  // The bridge, the junction underneath and the district have similar labels.
+  // Adapted from OpenStreetMap ways/nodes 245762060, 260567674, 2817542842.
+  const crossing = spot(35.6931306, 139.6969955, { name: '新都心歩道橋下', 'name:en': 'Shintoshin Footbridge', junction: 'yes' });
+  const walkway = spot(35.693274, 139.6971168, { ...bridge.tags, bridge: 'yes' });
+  const region = spot(35.894, 139.63, { name: 'Shintoshin', place: 'city' });
+  for (const name of ['신토신육교', '신토신 육교', 'Shintoshin Footbridge']) {
+    const obstacles = [crossing, region, quarter, station];
+    assert.equal(M.choose([{ name }], obstacles, at)[0], null, 'a city or junction does not stand in for a bridge');
+    assert(!M.compatibleResult(name, 'administrative'));
+    const [point] = M.choose([{ name }], [...obstacles, walkway], at);
+    assert.equal(point.lon, walkway.lon, 'the actual bridge wins without a station hint');
+    assert.equal(point.rough, false);
+    assert(point.structure);
+  }
+  const mall = spot(35.4540008, 139.6388976, { name: 'Yokohama World Porters', building: 'retail' });
+  const chain = spot(35.7108723, 139.774957, { name: 'Miura Misakiko', amenity: 'restaurant' });
+  const town = spot(35.1441984, 139.6207589, { name: 'Miura', place: 'city' });
+  for (const name of ['미우라 미사키코 요코하마 월드 포터', '미우라 미사키코 요코하마 월드 포터스', '미우라 미사키코 요코하마 월드포터스', 'Miura Misakiko Yokohama World Porters']) {
+    const [building] = M.choose([{ name }], [town, chain, mall], at);
+    assert.equal(building?.lon, mall.lon, name);
+    assert(building.rough && building.area && building.venue, 'building location is approximate');
+    const shop = spot(mall.lat + .0002, mall.lon, chain.tags);
+    const [inside] = M.choose([{ name }], [town, chain, mall, shop], at);
+    assert.equal(inside?.lat, shop.lat, name + ' actual tenant');
+    assert(!inside.area && inside.sure);
+    assert.equal(M.choose([{ name }], [town, chain], at)[0], null, 'no venue evidence, no distant branch');
+  }
+  const uk = { country: 'GB', city: 'London', near: { lat: 51.51, lon: -.13 } };
+  const arcade = spot(51.52, -.11, { name: 'Cedar Arcade', shop: 'mall' });
+  const retailer = spot(51.4, -.2, { name: 'Olive Kitchen', amenity: 'restaurant' });
+  for (const name of ['Olive Kitchen Cedar Arcade', 'Cedar Arcade Olive Kitchen']) {
+    const [result] = M.choose([{ name }], [retailer, arcade], uk);
+    assert(result.venue && result.rough && result.lat === arcade.lat);
+    assert.equal(M.choose([{ name }], [retailer, arcade, spot(51.54, -.18, arcade.tags)], uk)[0], null, 'two equally plausible buildings');
+  }
+
   /* ---- What is asked ---- */
+  // Region tokens, aliases, geography and address evidence use the same
+  // ranking pipeline independently of the country or spelling of a chain.
+  const stationAt = spot(35.6628, 139.7314, { name: '六本木', 'name:en': 'Roppongi', railway: 'station' });
+  const far = spot(35.97, 139.45, { name: 'Unase', amenity: 'restaurant' });
+  const actual = spot(35.6616997, 139.735385, { name: '鰻の成瀬 六本木店', 'name:en': 'Unagi no Naruse', amenity: 'restaurant' });
+  const distant = spot(35.97, 139.45, { name: 'Unagi no Naruse', amenity: 'restaurant' });
+  const [area] = M.choose([{ name: '롯폰기 우나세' }], [far, stationAt], at);
+  assert(T.find('https://maps.app.goo.gl/ExampleLink')[0]?.url.endsWith('ExampleLink'), 'a short link survives importing text');
+  assert.equal(T.links('https://www.google.com/maps/@?api=1&map_action=map&center=35.61,139.72')[0].lat, undefined);
+  assert(area.rough && area.area, 'a district is only approximate');
+  by(area, stationAt.lat, stationAt.lon, 'the region is used when no shop matches');
+  for (const name of ['우나기 나루세 롯폰기점', '롯폰기 우나기 나루세', '鰻の成瀬 六本木店']) {
+    by(M.choose([{ name, theme: 'food' }], [distant, stationAt, actual], at)[0], actual.lat, actual.lon, name);
+  }
+  for (const [country, city, lat, lon, name] of [
+    ['FR', 'Paris', 48.8566, 2.3522, 'Café des Arts'], ['KR', '서울', 37.55, 126.98, '바람커피'],
+    ['TH', 'กรุงเทพ', 13.75, 100.5, 'บ้านกาแฟ'], ['EG', 'القاهرة', 30.04, 31.23, 'مقهى النيل'],
+  ]) {
+    const context = { country, city, near: { lat, lon } };
+    const shops = ['12', '120'].map((number, i) => spot(lat, lon + i * .008, { name, 'addr:street': 'Market Street', 'addr:housenumber': number, amenity: 'cafe' }));
+    const [one, two] = M.choose(['12', '120'].map(n => ({ name, location: n + ' Market Street' })), shops, context);
+    by(one, lat, lon, country); by(two, lat, lon + .008, country);
+    assert.equal(M.choose([{ name }], shops, context)[0].sure, false, 'close branches are still distinct');
+    by(M.choose([{ name, friends: [shops[1]] }], shops, context)[0], lat, lon + .008, 'known neighbour');
+    assert.equal(M.choose([{ name }], [spot(lat, lon, { name, 'addr:country': 'XX' })], context)[0], null);
+    assert.equal(M.choose([{ name, friends: shops }], [spot(lat + .45, lon, { name })], context)[0], null, 'detour needs evidence');
+    assert(M.requests([name], context).length > 0, 'non-Latin names are searchable');
+  }
+  const paris = { near: { lat: 48.86, lon: 2.35 }, city: 'Paris', country: 'FR' };
+  const detour = M.choose(['Alpha', 'Bravo', 'Charlie'].map((name, order) => ({ name, order, group: 'day' })),
+    [spot(48.86, 2.35, { name: 'Alpha' }), spot(49.35, 2.3, { name: 'Bravo' }), spot(48.88, 2.36, { name: 'Charlie' })], paris);
+  assert(detour[0] && detour[2]); assert.equal(detour[1], null, 'recheck even a lone exact hit against neighbours found in the same batch');
+  const cafe = spot(48.865, 2.35, { name: 'Café Étoile', amenity: 'cafe' });
+  by(M.choose([{ name: 'Cafe Etoile', theme: 'food' }], [cafe, spot(48.88, 2.35, { name: 'Cafe Etoile', tourism: 'hotel' })], paris)[0], cafe.lat, cafe.lon, 'diacritics and type');
+
   const asks = M.requests(["돈키호테 아사쿠사점", `x"](1,1,2,2);out;'; DROP TABLE a;--`], at); assert.equal(asks.length, 3);
   for (const { url, body } of asks) { assert.equal(new URL(url).protocol, 'https:'); const text = decodeURIComponent(body); assert(!text.includes('DROP TABLE') && !text.includes('(1,1,2,2)'), 'typed text never reaches the question'); if (url.includes('postpass')) assert(!/\[[^\]]*[^\x00-\x7f][^\]]*\]/.test(text), 'brackets hold plain letters only'); }
+  /* One name with a common word must not crowd the others out, and an answer that was cut short is no answer. */
+  const sql = decodeURIComponent(M.requests(['미야시타 파크', '센소지'], at)[2].body); assert.equal(sql.match(/VALUES (.*?)\), pick/)[1].match(/'\(\?n\)/g).length, 4, 'each name is asked with its own share'); assert.match(sql, /'traffic_signals', 'bus_stop'/);
+  const total = value => ({ elements: [{ type: 'count', id: 0, tags: { total: String(value) } }, ...elements] }); assert.equal(M.elementsOf(total(20)).length, elements.length); assert.equal(M.elementsOf(total(90000)), null); assert(M.cut(JSON.stringify(total(90000)).slice(0, 900)));
+  /* An island is not the station named after it, nor a shrine the rink beside it. */
+  const isle = [spot(35.3110, 139.4875, { name: '江ノ島', 'name:ko': '에노시마', railway: 'station', wikidata: 'Q1' }), spot(35.3001, 139.4806, { name: '江の島', 'name:en': 'Enoshima', place: 'islet', wikidata: 'Q2' })];
+  by(M.choose([{ name: '에노시마', group: 'd' }], isle, at)[0], 35.3001, 139.4806, 'the island'); by(M.choose([{ name: '에노시마역', group: 'd' }], isle, at)[0], 35.3110, 139.4875, 'the station');
+  const meiji = [spot(35.6802, 139.7149, { name: '明治神宮外苑アイススケート場', 'name:ko': '메이지 신궁 외원 스케이트장', leisure: 'ice_rink', wikidata: 'Q3' }), spot(35.6761, 139.6993, { name: '明治神宮', 'name:ko': '메이지 신궁', amenity: 'place_of_worship' })];
+  by(M.choose([{ name: '메이지신궁', group: 'd' }], meiji, at)[0], 35.6761, 139.6993, 'the shrine'); assert.notEqual(M.choose([{ name: '메이지신궁', group: 'd' }], meiji.slice(0, 1), at)[0]?.rough, false, 'a longer name is never taken as certain');
+  const toyosu = [spot(35.6549, 139.7963, { name: '豊洲', 'name:en': 'Toyosu', shop: 'mall' })]; assert.equal(M.choose([{ name: '도요스 시장', group: 'd' }], toyosu, at)[0]?.rough, true, 'a mall is not that market');
   assert.deepEqual(M.requests([''], at), []); assert.equal(M.elementsOf({ elements: [], remark: 'timed out' }), null); assert.equal(M.elementsOf({ result: [1] }).length, 1);
   const order = []; assert.equal(await M.first([1, 2, 3], async item => { order.push(item); return item === 2 ? 'two' : null; }, { stagger: 1000 }), 'two'); assert.deepEqual(order, [1, 2]);
   await assert.rejects(M.first([1, 2], async () => { throw new Error('busy'); }));

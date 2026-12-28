@@ -19,9 +19,30 @@ async function main() {
       const context = await browser.newContext({ serviceWorkers: 'block', hasTouch: width < 768, reducedMotion: 'reduce', viewport: { width, height: 900 }, timezoneId: 'Asia/Seoul' }), asked = [], errors = [];
       context.setDefaultTimeout(15000);
       await seedTrip(context, { origin, user: { id: '00000000-0000-4000-8000-000000000098', email: 'lookup@example.test' }, expiry: Math.floor(Date.now() / 1000) + 3600, seed, marker: 'lookup-seed' });
-      await context.route('**/*', route => {
+      await context.route('**/*', async route => {
         const request = route.request(), url = new URL(request.url());
-        if (url.origin === origin && url.pathname === '/api/places') { asked.push(JSON.parse(request.postData())); return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ elements }) }); }
+        if (url.origin === origin && url.pathname === '/api/places') {
+          const input = request.postDataJSON(); asked.push(input);
+          if (input.names[0].startsWith('Aurum')) {
+            if (input.names.length === 3) await new Promise(resolve => setTimeout(resolve, 1400));
+            return route.fulfill({ json: { elements: input.names.map(name => spot(35.67, 139.77 + Number(name.slice(-2)) * .003, { name, shop: 'toys' })) } });
+          }
+          if (input.names.includes('신토신육교')) return route.fulfill({ json: { elements: [
+            spot(35.892629, 139.632118, { name: '新都心', 'name:en': 'Shintoshin', place: 'quarter' }),
+            spot(35.693131, 139.696995, { name: '新都心歩道橋下', 'name:en': 'Shintoshin Footbridge', junction: 'yes' }),
+            spot(35.693274, 139.697117, { name: '新都心歩道橋', 'name:en': 'Shintoshin pedestrian overpass', bridge: 'yes', highway: 'pedestrian' }),
+            spot(35.710872, 139.774957, { name: 'Miura Misakiko', amenity: 'restaurant' }),
+            spot(35.454001, 139.638898, { name: 'Yokohama World Porters', building: 'retail' }),
+          ] } });
+          if (input.names.includes('롯폰기 우나세')) return route.fulfill({ json: { elements: [
+            spot(35.6628, 139.7314, { name: '六本木', 'name:en': 'Roppongi', railway: 'station' }),
+            spot(35.97, 139.45, { name: 'Unase', amenity: 'restaurant' }),
+          ] } });
+          return route.fulfill({ json: { elements } });
+        }
+        if (url.origin === origin && url.pathname === '/api/map-link' && request.postDataJSON().url.endsWith('/MockBranch')) {
+          return route.fulfill({ json: { url: 'https://www.google.com/maps/place/우나기+나루세/@35.6616997,139.7328047,17z/data=!8m2!3d35.6616997!4d139.735385' } });
+        }
         if (url.origin === origin && url.pathname === '/api/map-link') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ url: 'https://www.google.com/maps/place/Little+Shop/@35.70,139.79,17z/data=!8m2!3d35.7001!4d139.7902' }) });
         if (url.origin === origin) return route.continue();
         if (url.hostname === 'nominatim.openstreetmap.org') { const hit = url.searchParams.get('q') === '센소지'; return route.fulfill({ contentType: 'application/json', body: JSON.stringify(hit ? [{ place_id: 1, name: '센소지', lat: '35.7134', lon: '139.7955', display_name: '센소지, 도쿄도, 일본', address: { country_code: 'jp' } }] : []) }); }
@@ -45,12 +66,87 @@ async function main() {
       /* Known places are not asked about again. */
       await page.reload(); await waitForApp(page); await page.waitForTimeout(600); assert.equal(await lost(1), 0); assert.equal(asked.length, 1, 'kept on this device');
 
+      /* What an earlier version found, possibly wrong, is looked up again. */
+      await page.evaluate(() => { const rows = JSON.parse(localStorage.getItem('triplog.routePlaces.v5')).map(([key, row]) => [key, typeof row === 'object' ? [35, 139, 0] : row]); localStorage.removeItem('triplog.routePlaces.v5'); localStorage.setItem('triplog.routePlaces.v4', JSON.stringify(rows)); });
+      await page.reload(); await waitForApp(page); await page.evaluate(() => window.TripLog.features.itinerary.summary.setMode('edit')); await pickDay('2026-10-24'); await page.waitForFunction(() => localStorage.getItem('triplog.routePlaces.v5')); await page.waitForFunction(() => { const { routes, workspace } = window.TripLog.features.glance; return !routes.looking() && routes.missing(workspace.describe()) === 1; });
+      const again = await page.evaluate(() => [localStorage.getItem('triplog.routePlaces.v4'), localStorage.getItem('triplog.routePlaces.v5')]); assert.equal(again[0], null); assert(!again[1].includes('"lat":35,"lon":139,'), 'old answers are not carried over'); assert.equal(asked.length, 2);
+
       /* What nobody knows is set by hand, here with a shared short link. */
       await page.evaluate(() => { window.TripLog.features.itinerary.summary.setMode('edit'); }); await pickDay('2026-10-25');
       if (width > 768) await page.locator('#itineraryEditView [data-act=place-find]').click(); else await page.evaluate(() => window.TripLog.features.glance.routes.findNow(window.TripLog.features.glance.workspace.describe(), 2));
       const finder = page.locator('#itineraryFinder[open]'); await finder.waitFor(); await finder.locator('#itineraryPlaceInput').fill('https://maps.app.goo.gl/AbCdEf123'); await finder.locator('#placeSearchButton').click();
       await finder.getByRole('radio', { name: /Little Shop/ }).waitFor(); assert.equal(await finder.getByRole('radio', { name: /Little Shop/ }).getAttribute('aria-checked'), 'true');
       const chosen = await page.evaluate(() => window.TripLog.features.itinerary.placeSearch.lookUpPlaces('https://maps.app.goo.gl/AbCdEf123', new AbortController()).then(rows => [rows[0].lat, rows[0].lon, rows[0].source])); assert.deepEqual(chosen, [35.7001, 139.7902, 'coordinate-text']);
+      const check = await page.evaluate(async () => {
+        const service = TripLog.services.maps.placeFinder, points = {};
+        await service.find([{ key: 'a', name: '롯폰기 우나세', group: 'a' }], { onFound: (key, point) => { points[key] = point; } });
+        await service.find([{ key: 'repeat', name: '롯폰기 우나세', group: 'a' }, { key: 'b', name: '우나기 나루세', link: 'https://maps.app.goo.gl/MockBranch', group: 'b' }], {
+          onFound: (key, point) => { points[key] = point; },
+        });
+        const [item] = await TripLog.features.itinerary.placeSearch.lookUpPlaces('https://maps.app.goo.gl/MockBranch', new AbortController());
+        const link = new URL(buildPlaceMapUrl(item)).searchParams.get('query');
+        return { points, link, preview: buildGoogleMapPreviewQuery(item) };
+      });
+      assert.equal(check.points.a.rough, true); assert.equal(check.points.a.confirmed, false);
+      assert.equal(check.points.a.lon, 139.7314);
+      assert.equal(check.points.repeat.lon, 139.735385, 'a unique explicit pin within the independently matched district helps identify a repeated stop');
+      assert.equal(check.points.repeat.confirmed, false, 'a shortened label is not a verified navigation point');
+      assert.equal(check.points.b.confirmed, true); assert.equal(check.points.b.lon, 139.735385);
+      assert.equal(check.link, '35.6616997,139.735385'); assert.equal(check.preview, check.link);
+      const repeat = await page.evaluate(() => {
+        const original = state.itineraryItems;
+        try {
+          const source = { id: 'known', place: 'Garden', location: '21 Market Street', coordinateSource: 'coordinate-text', lat: 35.69, lon: 139.72 };
+          state.itineraryItems = [...original, source];
+          const stop = { id: 'later', place: source.place, location: source.location };
+          const same = getBestRouteCoordinates(stop);
+          const different = getBestRouteCoordinates({ ...stop, location: '22 Market Street' });
+          state.itineraryItems.push({ ...source, id: 'conflict', lon: 139.76 });
+          return [same?.lon, different, getBestRouteCoordinates(stop)];
+        } finally { state.itineraryItems = original; }
+      });
+      assert.deepEqual(repeat, [139.72, null, null], 'reuse explicit pins only for a unique address match');
+      const facilities = await page.evaluate(async () => {
+        const result = {};
+        await TripLog.services.maps.placeFinder.find(['신토신육교', '미우라 미사키코 요코하마 월드 포터'].map((name, key) => ({ key, name, group: String(key) })),
+          { onFound: (key, value) => { result[key] = value; } });
+        return result;
+      });
+      assert.equal(facilities[0].lat, 35.693274);
+      assert(facilities[0].confirmed && !facilities[0].rough);
+      assert.equal(facilities[1].lon, 139.638898);
+      assert(facilities[1].rough && !facilities[1].confirmed);
+      const progressive = await page.evaluate(async () => {
+        const service = TripLog.services.maps.placeFinder, seen = new Map(), start = performance.now();
+        const places = Array.from({ length: 23 }, (_, index) => ({ key: index, name: 'Aurum' + String(index).padStart(2, '0'), group: index < 6 ? 'today' : 'later' }));
+        await service.find(places, { onFound(key, at) {
+          if (at && !seen.has(key)) seen.set(key, { preview: at.preview, ms: Math.round(performance.now() - start) });
+        } });
+        return { first: seen.get(0), last: seen.get(22), count: seen.size };
+      });
+      assert.equal(progressive.count, 23);
+      assert(progressive.first.preview && progressive.first.ms < progressive.last.ms, 'first batch is visible before the slow batch');
+      // Isolated Google JS client. No account, API call or key is used.
+      const google = await page.evaluate(async () => {
+        let request;
+        window.TripLogGoogleMapsApiKey = 'test-only';
+        window.google = { maps: { importLibrary: async () => ({ Place: { searchByText: async options => {
+          request = options;
+          const cafe = (id, country, address) => ({
+            id, displayName: 'Morning Café', formattedAddress: address, location: { lat: () => id === 'selected' ? 35.67 : 35.01, lng: () => id === 'selected' ? 139.76 : 135.77 },
+            addressComponents: [{ types: ['country'], shortText: country }],
+          });
+          return { places: [cafe('foreign', 'KR', '서울'), cafe('other', 'JP', '교토'), cafe('selected', 'JP', '도쿄')] };
+        } } }) } };
+        await TripLog.features.itinerary.placeSearch.lookUpPlaces('센소지', new AbortController());
+        if (request) throw new Error('standard searches must not use paid APIs even with a key');
+        const items = await TripLog.features.itinerary.placeSearch.lookUpPlaces('Morning Café', new AbortController(), { allowGoogle: true });
+        const chosen = { ...items[0], googlePlaceId: items[0].placeId, coordinateSource: 'google-places' };
+        chosen.coordinateSignature = buildItemCoordinateSignature(chosen);
+        const directions = TripLog.features.travelCompanion.model.directions(chosen, state);
+        return [items.map(item => item.placeId), request.region, request.locationBias.radius, new URL(directions).searchParams.get('destination_place_id')];
+      });
+      assert.deepEqual(google, [['selected', 'other'], 'JP', 40000, 'selected']);
       assert.deepEqual(errors, []); await context.close();
     }));
     console.log('PASS place lookup: one question for the trip, both maps drawn, kept on the device, plan untouched, shared link by hand');

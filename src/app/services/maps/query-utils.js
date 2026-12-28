@@ -165,14 +165,16 @@ function extractLatLngFromText(value) {
   if (!raw) return null;
 
   const text = decodeCoordinateText(raw).replace(/\+/g, " ");
-  const labeled = extractLabeledLatLng(text);
+  // A viewport (@, center, ll) or the origin of a directions link isn't a pin.
+  const plain = decodeCoordinateText(raw.replace(/https?:\/\/\S+/gi, " "));
+  const labeled = extractLabeledLatLng(plain);
   if (labeled) return labeled;
 
   const pairPatterns = [
-    /!3d([+-]?\d{1,3}(?:\.\d+)?)!4d([+-]?\d{1,3}(?:\.\d+)?)/i,
-    /@([+-]?\d{1,3}(?:\.\d+)?),\s*([+-]?\d{1,3}(?:\.\d+)?)/,
-    /(?:[?&#]|^)(?:q|query|ll|center|destination|origin|daddr|saddr)=([+-]?\d{1,3}(?:\.\d+)?),\s*([+-]?\d{1,3}(?:\.\d+)?)/i,
-    /(?:^|[^\d+-])([+-]?\d{1,3}\.\d{2,})\s*,\s*([+-]?\d{1,3}\.\d{2,})(?:[^\d.]|$)/,
+    /(?:[?&#]|^)(?:destination|daddr)=([+-]?\d{1,3}(?:\.\d+)?),\s*([+-]?\d{1,3}(?:\.\d+)?)/i,
+    ...(/\/maps\/dir\//i.test(text) ? [] : [/!3d([+-]?\d{1,3}(?:\.\d+)?)!4d([+-]?\d{1,3}(?:\.\d+)?)/i]),
+    /(?:[?&#]|^)(?:q|query)=([+-]?\d{1,3}(?:\.\d+)?),\s*([+-]?\d{1,3}(?:\.\d+)?)/i,
+    /maps\.apple\.com\/[^ ]*?[?&]ll=(-?\d+\.\d+),\s*(-?\d+\.\d+)/i,
   ];
 
   for (const pattern of pairPatterns) {
@@ -181,7 +183,10 @@ function extractLatLngFromText(value) {
     if (coords) return { ...coords, source: "coordinate-text", precision: "exact" };
   }
 
-  return null;
+  const pair = plain.replace(/(?:@|(?:ll|center|origin|saddr)=)\s*-?[\d.]+,\s*-?[\d.]+/gi, " ")
+    .match(/(?:^|[^\d+-])([+-]?\d{1,3}\.\d{2,})\s*,\s*([+-]?\d{1,3}\.\d{2,})(?:[^\d.]|$)/);
+  const coords = pair && normalizeCoordinatePair(pair[1], pair[2]);
+  return coords ? { ...coords, source: "coordinate-text", precision: "exact" } : null;
 }
 
 function decodeCoordinateText(value) {
@@ -193,8 +198,8 @@ function decodeCoordinateText(value) {
 }
 
 function extractLabeledLatLng(text) {
-  const latMatch = text.match(/(?:lat(?:itude)?|위도)\D*([+-]?\d{1,3}(?:\.\d+)?)/i);
-  const lonMatch = text.match(/(?:lng|lon(?:gitude)?|경도)\D*([+-]?\d{1,3}(?:\.\d+)?)/i);
+  const latMatch = text.match(/(?:\blat(?:itude)?\b|위도)[\s:=]*([+-]?\d{1,3}(?:\.\d+)?)/i);
+  const lonMatch = text.match(/(?:\blng\b|\blon(?:gitude)?\b|경도)[\s:=]*([+-]?\d{1,3}(?:\.\d+)?)/i);
   return normalizeCoordinatePair(latMatch?.[1], lonMatch?.[1])
     ? { ...normalizeCoordinatePair(latMatch?.[1], lonMatch?.[1]), source: "coordinate-text", precision: "exact" }
     : null;
@@ -209,8 +214,23 @@ function extractLatLngFromItineraryItem(item) {
 }
 
 function getBestRouteCoordinates(item, { requireSignature = true } = {}) {
-  return extractLatLngFromItineraryItem(item)
-    || getItemLatLng(item, { requireSignature });
+  const stale = item?.coordinateSignature && !hasMatchingCoordinateSignature(item);
+  const manual = !item?.coordinateSignature && ['coordinate-text', 'google-places', 'nominatim-search', 'knowledge-search'].includes(item?.coordinateSource);
+  const direct = !stale && (getItemLatLng(item, { requireSignature: requireSignature && !manual }) || extractLatLngFromItineraryItem(item));
+  if (direct) return direct;
+  if (!item?.id || isGoogleSearchOnlyItem(item)) return null;
+  return window.TripLog.features?.glance?.routes?.confirmedPoint?.(item) || null;
+}
+
+function getRouteGooglePlaceId(item) {
+  if (!item || isGoogleSearchOnlyItem(item) || item.coordinateSignature && !hasMatchingCoordinateSignature(item)) return '';
+  if (item.googlePlaceId || item.placeId) return item.googlePlaceId || item.placeId;
+  if (!/^https?:\/\//i.test(item.mapQuery || item.location || '')) return '';
+  try {
+    const url = new URL(item.mapQuery || item.location);
+    if (/(^|\.)google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i.test(url.hostname)) return url.searchParams.get('destination_place_id') || url.searchParams.get('query_place_id') || '';
+  } catch (_) { /* A typed address has no provider ID. */ }
+  return '';
 }
 
 function formatLatLngForQuery(coords) {
@@ -298,20 +318,20 @@ function hasMatchingCoordinateSignature(item) {
   return Boolean(signature && signature === buildItemCoordinateSignature(item));
 }
 
-async function fetchLatLngForItineraryItem(item, { maxQueries = Infinity, context = "", near = null, ignoreSaved = false, requireSavedSignature = false, allowNominatim = true, validateCoords = null } = {}) {
+async function fetchLatLngForItineraryItem(item, { maxQueries = Infinity, context = "", near = null, ignoreSaved = false, requireSavedSignature = false, allowNominatim = true, allowGoogle = false, validateCoords = null } = {}) {
   const directCoords = extractLatLngFromItineraryItem(item);
   if (directCoords) return directCoords;
   if (isGoogleSearchOnlyItem(item)) return null;
 
   const savedCoords = getItemLatLng(item, { requireSignature: requireSavedSignature });
-  const shouldRefreshSavedWithGoogle = savedCoords
+  const shouldRefreshSavedWithGoogle = allowGoogle && savedCoords
     && !ignoreSaved
     && typeof hasGoogleGeocodingApiKey === "function"
     && hasGoogleGeocodingApiKey()
     && !isHighTrustCoordinateSource(item?.coordinateSource);
   if (savedCoords && !ignoreSaved && !shouldRefreshSavedWithGoogle && isAcceptedCoordinates(savedCoords, item, validateCoords)) return savedCoords;
 
-  if (typeof fetchLatLngFromGooglePlacesTextSearch === "function") {
+  if (allowGoogle && typeof fetchLatLngFromGooglePlacesTextSearch === "function") {
     for (const query of buildGeocodeQueries(item, context).slice(0, maxQueries)) {
       const googlePlaceCoords = await fetchLatLngFromGooglePlacesTextSearch(query, { context, near });
       if (googlePlaceCoords && isAcceptedCoordinates(googlePlaceCoords, item, validateCoords)) {
@@ -321,7 +341,7 @@ async function fetchLatLngForItineraryItem(item, { maxQueries = Infinity, contex
     }
   }
 
-  if (typeof fetchLatLngFromGoogleGeocoding === "function") {
+  if (allowGoogle && typeof fetchLatLngFromGoogleGeocoding === "function") {
     for (const query of buildGeocodeQueries(item, context).slice(0, maxQueries)) {
       const googleCoords = await fetchLatLngFromGoogleGeocoding(query, { context });
       if (googleCoords && isAcceptedCoordinates(googleCoords, item, validateCoords)) {

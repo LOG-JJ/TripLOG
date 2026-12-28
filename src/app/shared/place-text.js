@@ -21,7 +21,11 @@
     let decoded = url; try { decoded = decodeURIComponent(url.replace(/\+/g, ' ')); } catch (_) { /* Broken escapes stay as they are. */ }
     const google = /(?:google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(url), naver = /(?:map\.naver\.com|naver\.me)/i.test(url), kakao = /(?:map\.kakao\.com|kko\.to)/i.test(url), apple = /maps\.apple\.com/i.test(url);
     if (!google && !naver && !kakao && !apple) return null;
-    const pick = pattern => decoded.match(pattern)?.[1]?.replace(/\s+/g, ' ').trim() || '', coordinate = decoded.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || decoded.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || decoded.match(/[?&](?:q|query|ll|center)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
+    const pick = pattern => decoded.match(pattern)?.[1]?.replace(/\s+/g, ' ').trim() || '';
+    const coordinate = decoded.match(/[?&](?:destination|daddr)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/i)
+      || (!/\/maps\/dir\//i.test(decoded) && decoded.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/))
+      || decoded.match(/[?&](?:q|query)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/i)
+      || (apple && decoded.match(/[?&]ll=(-?\d+\.\d+),\s*(-?\d+\.\d+)/i));
     let name = pick(/\/maps\/place\/([^/@?&]+)/i) || pick(/\/maps\/search\/([^/@?&]+)/i) || pick(/map\.naver\.com\/(?:p|v5)\/search\/([^/?#]+)/i) || pick(/\/link\/(?:map|to)\/([^,/?]+)/i) || pick(/[?&](?:query|q|address|daddr|destination)=([^&]+)/i);
     if (/^-?\d+\.\d+,\s*-?\d+/.test(name)) name = '';
     return { kind: 'map', url, name: clean(name.split(',')[0]), ...(coordinate ? { lat: Number(coordinate[1]), lon: Number(coordinate[2]) } : {}) };
@@ -54,8 +58,13 @@
   // Every place named in the text, in the order it is written.
   function find(text) {
     const source = String(text || '').slice(0, 20000), rows = [], seen = new Set();
-    const push = (name, more = {}) => { const key = same(name || more.url); if (!key || seen.has(key)) return; seen.add(key); rows.push({ name, ...more }); };
-    const known = links(source); known.filter(row => row.kind === 'map' && (row.name || Number.isFinite(row.lat))).forEach(({ kind, ...row }) => push(row.name, row));
+    const push = (name, more = {}) => { const key = more.url || same(name); if (!key || seen.has(key)) return; seen.add(key); rows.push({ name, ...more }); };
+    const known = links(source);
+    for (const { kind, ...row } of known) {
+      if (kind !== 'map' || !row.name && !Number.isFinite(row.lat) && !/^https:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/)/i.test(row.url)) continue;
+      push(row.name, row);
+      if (row.name) seen.add(same(row.name));
+    }
     const lines = source.replace(/(?:https?:\/\/|www\.|maps\.app\.goo\.gl\/|naver\.me\/)[^\s<>"'“”]+/gi, ' ').split(/\r?\n/).map(row => row.trim()).filter(Boolean), listed = lines.length > 1;
     lines.forEach((line, i) => {
       const parts = line.split(/\s*[,，、→]\s*/u).filter(Boolean), names = (parts.length > 1 ? parts : [line]).map(lineName), whole = parts.length > 1 ? names.filter(Boolean).length === parts.length : Boolean(names[0]) && !/\s(?:여행|코스|일정|산책|투어|후기|추천|정리)$/u.test(names[0]);

@@ -8,29 +8,82 @@
   const hm = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
 
   /* ---- Coordinates: saved with the stop, or looked up once on this device ---- */
-  const FOUND = 'triplog.routePlaces.v2', DAY = 86400000;
-  let found = null, looking = '', job = null, pause = 0, soon = 0, retries = 0;
-  // A place maps to [lat, lon, only near it], or to the time nothing was found.
-  function lookups() { if (!found) { try { found = new Map(JSON.parse(localStorage.getItem(FOUND) || '[]')); } catch (_) { found = new Map(); } } return found; }
+  // Answers of the earlier version could be another place of a like name.
+  const FOUND = 'triplog.routePlaces.v5', DAY = 86400000, previews = new Map();
+  let found = null, looking = '', job = null, pause = 0, soon = 0, retries = 0, again = false, preferred = '';
+  function lookups() {
+    if (!found) try {
+      found = new Map(JSON.parse(localStorage.getItem(FOUND) || '[]'));
+      for (const version of [2, 3, 4]) localStorage.removeItem('triplog.routePlaces.v' + version);
+    } catch (_) { found = new Map(); }
+    return found;
+  }
   const keep = () => { try { localStorage.setItem(FOUND, JSON.stringify([...lookups()].slice(-600))); } catch (_) { /* Kept for this visit. */ } };
   const clean = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const placeKey = (place, location) => [clean(state.city), clean(state.country), clean(place), clean(location)].join('|');
-  const saved = key => { const row = lookups().get(key); return Array.isArray(row) ? { lat: row[0], lon: row[1], found: true, rough: Boolean(row[2]) } : null; };
-  const point = item => { const at = getBestRouteCoordinates(item, { requireSignature: false }); return at && R.valid({ lat: at.lat, lon: at.lon }) ? { lat: at.lat, lon: at.lon } : saved(placeKey(item.place, item.location)); };
   const address = stay => stay.booking.location || stay.booking.address || '';
+  // Keep identical names independent and preserve case-sensitive link IDs.
+  const placeKey = item => JSON.stringify([state.id, clean(state.city), clean(state.country), state.countryCode, item.id, item.date, item.theme,
+    clean(item.place), clean(item.location), item.mapQuery || '', ...[item.place, item.location].filter(v => /https?:\/\//i.test(v))]);
+  const stayKey = stay => placeKey({ id: 'stay:' + stay.booking.id, place: stay.title, location: address(stay) });
+  function saved(key) {
+    const row = lookups().get(key);
+    if (!row || typeof row !== 'object' || !R.valid(row) || !(Date.now() < row.until)) return null;
+    return { lat: row.lat, lon: row.lon, rough: row.rough, found: true, confirmed: row.confirmed };
+  }
+  // A second visit may use the first visit's explicit pin only with strong
+  // identity evidence. Chain names by themselves are never an identity.
+  function repeatedPoint(item) {
+    const id = getRouteGooglePlaceId(item), name = clean(item.place), address = clean(item.location);
+    const precise = name && address && address !== name && (/\d/.test(address) || /^https?:\/\//.test(address));
+    if (!id && !precise) return null;
+    let found = null;
+    for (const other of state.itineraryItems || []) {
+      if (other.id === item.id || isGoogleSearchOnlyItem(other) || other.coordinateSource === 'google-places') continue;
+      if (other.coordinateSignature && !hasMatchingCoordinateSignature(other)) continue;
+      if (id ? getRouteGooglePlaceId(other) !== id : name !== clean(other.place) || item.location !== other.location) continue;
+      const pin = extractLatLngFromItineraryItem(other) || (other.coordinateSource === 'coordinate-text' && getItemLatLng(other));
+      if (!R.valid(pin)) continue;
+      if (found && R.distance(found, pin) > .025) return null;
+      found = pin;
+    }
+    return found;
+  }
+  function confirmedPoint(item) {
+    const pin = repeatedPoint(item);
+    if (pin) return pin;
+    const row = saved(placeKey(item));
+    return row?.confirmed && !row.rough ? row : null;
+  }
+  function point(item) {
+    const at = getBestRouteCoordinates(item, { requireSignature: Boolean(item.coordinateSignature) });
+    if (R.valid(at)) return at;
+    const key = placeKey(item);
+    return saved(key) || previews.get(key);
+  }
   function home(stay) {
     const linked = (state.itineraryItems || []).filter(item => item.linkedReservationId === stay.booking.id || item.theme === 'lodging' && clean(item.place) === clean(stay.title));
     for (const item of linked) { const at = point(item); if (at) return at; }
-    return saved(placeKey(stay.title, address(stay)));
+    return saved(stayKey(stay)) || previews.get(stayKey(stay));
   }
   const routesOf = view => R.build(view, { point, home, colors: COLORS });
   const redraw = () => { clearTimeout(soon); soon = 0; glance.workspace.render(); window.dispatchEvent(new Event('triplog:places')); };
   // What still has no place on the map, the day on screen first.
   function wanted(view, first = null, wishes = []) {
-    const rows = routesOf(view).missing.map(row => row.stay ? { name: row.stay.title, location: address(row.stay), group: view.dates[Math.max(0, row.stay.from)] || '' } : { name: row.item.place, location: row.item.location, link: row.item.mapQuery, group: row.date });
-    for (const item of wishes) if (!point(item)) rows.push({ name: item.place, location: item.location, link: item.mapQuery, group: 'wish' });
+    const route = routesOf(view);
+    const entry = (item, group) => {
+      const marks = route.days.find(row => row.day.date === group)?.marks || [];
+      const index = marks.findIndex(mark => mark.id === item.id);
+      const known = mark => mark.at && !mark.at.rough && !mark.at.preview;
+      const adjacent = index < 0 ? [] : [marks.slice(0, index).findLast(known), marks.slice(index + 1).find(known)].filter(Boolean);
+      return { key: placeKey(item), name: item.place, location: item.location, link: item.mapQuery,
+        group, theme: item.theme, order: index, friends: adjacent.map(mark => mark.at) };
+    };
+    const rows = route.missing.map(row => row.stay
+      ? { key: stayKey(row.stay), name: row.stay.title, location: address(row.stay), group: view.dates[Math.max(0, row.stay.from)] || '' }
+      : entry(row.item, row.date));
+    for (const item of wishes) if (!point(item)) rows.push(entry(item, 'wish'));
     const seen = new Set(), day = first === null ? '' : view.dates[first];
-    return rows.filter(row => row.name || row.location).map(row => ({ ...row, name: row.name || row.location, key: placeKey(row.name, row.location), link: [row.link, row.location, row.name].find(value => /https?:\/\//i.test(String(value || ''))) || '' })).filter(row => !seen.has(row.key) && seen.add(row.key)).sort((a, b) => Number(b.group === day) - Number(a.group === day));
+    return rows.filter(row => row.name || row.location).map(row => ({ ...row, name: row.name || row.location, link: [row.link, row.location, row.name].find(value => /https?:\/\//i.test(String(value || ''))) || '' })).filter(row => !seen.has(row.key) && seen.add(row.key)).sort((a, b) => Number(b.group === day) - Number(a.group === day));
   }
   const tried = row => { const at = lookups().get(row.key); return typeof at === 'number' && Date.now() - at < DAY; };
   async function lookUp(rows, quiet = false) {
@@ -38,27 +91,36 @@
     const trip = looking = state.id, run = job = new AbortController(), hits = new Set(); redraw();
     let failed = false;
     try {
-      const result = await window.TripLog.services.maps.placeFinder.find(rows, { signal: run.signal, onFound: (key, at) => {
+      const result = await window.TripLog.services.maps.placeFinder.find(rows, { signal: run.signal, priority: () => preferred, onFound: (key, at) => {
         if (state.id !== trip) { run.abort(); return; }
-        lookups().delete(key); lookups().set(key, [at.lat, at.lon, at.rough ? 1 : 0]); hits.add(key); if (!soon) soon = setTimeout(redraw, 250);
+        previews.delete(key);
+        if (at?.preview) previews.set(key, at);
+        else if (at) {
+          lookups().delete(key);
+          const ttl = at.rough ? DAY / 24 : at.confirmed ? 30 * DAY : DAY;
+          lookups().set(key, { ...at, until: Date.now() + ttl });
+          hits.add(key);
+        }
+        if (!soon) soon = setTimeout(() => { keep(); redraw(); }, 60);
       } });
       failed = result.failed;
     } catch (_) { failed = true; }
-    looking = ''; job = null; if (state.id !== trip) { redraw(); return; }
+    previews.clear(); looking = ''; job = null; if (state.id !== trip) { redraw(); return; }
     // A place nobody knows is not asked about again today; a lost connection is.
-    if (failed) { pause = Date.now() + 90000; if (retries++ < 4) setTimeout(redraw, 91000); } else for (const row of rows) if (!hits.has(row.key)) lookups().set(row.key, Date.now());
+    if (failed) { const wait = 15000 * 2 ** retries; pause = Date.now() + wait; if (retries++ < 5) { again = true; setTimeout(() => { again = false; redraw(); }, wait + 200); } } else { retries = 0; for (const row of rows) if (!hits.has(row.key)) lookups().set(row.key, Date.now()); }
     keep(); redraw();
     if (!quiet) showToast(failed && !hits.size ? { title: '위치 찾기 실패', note: '연결 확인', icon: 'alert', tone: 'yellow' } : hits.size ? { title: `위치 ${hits.size}곳 찾음`, icon: 'pin', tone: 'pink' } : { title: '찾은 위치 없음', note: '지도 링크로 지정', icon: 'pin', tone: 'pink' });
   }
   // Runs by itself when a map opens, so nobody has to ask for it.
   function seek(view, first = null, wishes = []) {
+    preferred = view.dates[first] || '';
     if (looking && looking !== state.id) job?.abort();
     if (looking || !navigator.onLine || Date.now() < pause) return;
     const rows = wanted(view, first, wishes).filter(row => !tried(row)); if (rows.length) queueMicrotask(() => lookUp(rows, true));
   }
   // The button: search once more, or choose the place by hand when that failed.
   function findNow(view, first = null) {
-    const rows = wanted(view, first), left = routesOf(view).missing.filter(row => row.item && (first === null || row.date === view.dates[first])), item = left.find(row => tried({ key: placeKey(row.item.place, row.item.location) }))?.item;
+    const rows = wanted(view, first), left = routesOf(view).missing.filter(row => row.item && (first === null || row.date === view.dates[first])), item = left.find(row => tried({ key: placeKey(row.item) }))?.item;
     if (item && canWriteItinerary() && !rows.some(row => !tried(row))) { const saved_ = findItineraryItem(item.id); if (saved_) { window.TripLog.features.itinerary.editor.open(saved_, { find: true }); return; } }
     lookUp(rows);
   }
@@ -208,7 +270,7 @@
     const lost = (only === null ? route.missing : route.missing.filter(row => row.stay || row.date === view.days[only]?.date)).length, busy = Boolean(looking);
     part('tools').style.cssText = own?.low ? `position:absolute;inset:0 0 ${own.low}px;pointer-events:none` : 'position:static';
     part('tools').innerHTML = `${large?.open || own ? '' : `<button type="button" class="btn abs row ctr bg-white b" data-gl="map-large" aria-label="지도 크게 보기" style="right:12px;top:12px;width:44px;height:44px;border-radius:13px;box-shadow:0 2.5px 0 ${C.ink}">${ic('map', 22, 'yellow')}</button>`}
-      ${lost ? `<button type="button" class="btn abs row ctr g6 bg-white b f13 w8 nw" data-gl="map-find"${busy ? ' disabled' : ''} style="left:12px;top:${own?.top || 12}px;height:44px;padding:0 13px 0 10px;border-radius:13px;box-shadow:0 2.5px 0 ${C.ink};pointer-events:auto">${ic('pin', 18, 'pink')}${busy ? '찾는 중' : `위치 없음 ${lost}`}</button>` : ''}
+      ${lost ? `<button type="button" class="btn abs row ctr g6 bg-white b f13 w8 nw" data-gl="map-find"${busy ? ' disabled' : ''} style="left:12px;top:${own?.top || 12}px;height:44px;padding:0 13px 0 10px;border-radius:13px;box-shadow:0 2.5px 0 ${C.ink};pointer-events:auto">${ic('pin', 18, 'pink')}${busy || again ? '찾는 중' : `위치 없음 ${lost}`}</button>` : ''}
       ${status === 'failed' ? `<button type="button" class="btn abs row ctr g6 bg-white b f13 w8 nw" data-gl="map-retry" style="left:8px;bottom:8px;height:44px;padding:0 13px 0 10px;border-radius:13px">${ic('refresh', 18, 'sky')}지도 연결 안 됨</button>` : ''}
       ${ready ? credit() : status !== 'failed' && route.points.some(row => row.found) ? credit(true) : ''}${inset ? insetMarkup(route, inset, camera) : ''}`;
     if (ready) live.getSource('trip')?.setData(features(rows));
@@ -326,5 +388,5 @@
     let street = ''; try { street = await Street.picture({ ...camera, w, h }, { width: 4.5, lines: features(rows) }, { ratio }); } catch (_) { /* The paper version is complete on its own. */ }
     return { street: Boolean(street), html: `<div class="rel hid" style="width:${w}px;height:${h}px">${street ? `<img src="${street}" alt="" width="${w}" height="${h}">` : paper(w, h, rows, toScreen, 4.5)}${overlay}${street || route.points.some(row => row.found) ? `<span class="abs f12 nw" style="left:8px;bottom:6px;padding:2px 7px;border-radius:8px;background:rgba(255,255,255,.88);color:#4B556B;z-index:6">${street ? 'OpenFreeMap © OpenMapTiles ' : ''}© OpenStreetMap</span>` : ''}</div>` };
   }
-  window.TripLog.register('features.glance.routes', { attach: show, points: (view, only) => { const route = routesOf(view); return (only === null || only === undefined ? route.points : route.days[only].stops).length; }, wishPoint: point, missing: (view, only = null) => routesOf(view).missing.filter(row => only === null || row.date === view.dates[only]).length, looking: () => Boolean(looking), seek, findNow, page, mountMap, release, act, still: still_, routesOf, badge, status: () => status });
+  window.TripLog.register('features.glance.routes', { attach: show, confirmedPoint, points: (view, only) => { const route = routesOf(view); return (only === null || only === undefined ? route.points : route.days[only].stops).length; }, wishPoint: point, missing: (view, only = null) => routesOf(view).missing.filter(row => only === null || row.date === view.dates[only]).length, looking: () => Boolean(looking) || again, seek, findNow, page, mountMap, release, act, still: still_, routesOf, badge, status: () => status });
 })();

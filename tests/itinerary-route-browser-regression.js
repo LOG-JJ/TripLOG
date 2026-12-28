@@ -33,21 +33,25 @@ async function main() {
       const open = async () => { await page.evaluate(() => TripLog.features.itinerary.transitEditor.open('peak', 'udo')); await page.click('#itineraryTransitDialog [data-act=route]'); await page.locator('#itineraryTransitRoute[open]').waitFor(); };
       const resolved = () => page.waitForFunction(() => document.querySelector('#itineraryTransitRoute [data-transit-map]').href.includes('slat='));
       // The map finds its own places first; only the way between two is counted.
-      await page.waitForFunction(() => { const { workspace, routes } = window.TripLog.features.glance; return !routes.looking() && !routes.missing(workspace.describe()); }); requests.length = 0;
+      await page.waitForFunction(() => { const { workspace, routes } = window.TripLog.features.glance; return !routes.looking() && !routes.missing(workspace.describe()); });
+      assert.equal(requests.length, 2); assert(requests[1] - requests[0] >= 900, 'the shared rate limit holds');
+      requests.length = 0;
       await open(); await resolved();
       const first = new URL(await link.getAttribute('href')); assert.equal(first.hostname, 'map.naver.com'); assert.equal(first.searchParams.get('stext'), '우도'); assert.equal(first.searchParams.get('etext'), '성산일출봉');
       assert(Math.abs(Number(first.searchParams.get('slat')) - 33.5072572) < .01, 'a guessed coordinate is looked up again');
       for (const [mode, type] of [['walking', '3'], ['transit', '1'], ['driving', '0']]) { await page.click(`#itineraryTransitRoute [data-act=mode][data-value=${mode}]`); assert.equal(new URL(await link.getAttribute('href')).searchParams.get('pathType'), type); }
-      assert.deepEqual(await plan(), before, 'a lookup never rewrites the plan'); assert.equal(requests.length, 2, 'modes share one lookup'); assert(requests[1] - requests[0] >= 900, 'the shared rate limit holds');
+      assert.deepEqual(await plan(), before, 'a lookup never rewrites the plan'); assert.equal(requests.length, 1, 'only the legacy search-only stop needs a fresh lookup, shared by all modes');
       await page.locator('#itineraryTransitRoute [data-act=close]').first().click(); await page.locator('#itineraryTransitDialog [data-in=minutes]').first().fill('23');
       if (width < 768) {
         await page.click('#itineraryTransitDialog [data-act=route]'); await Promise.all([page.waitForURL('https://map.naver.com/**'), link.click()]); await page.goBack(); await waitForApp(page);
+        await page.waitForFunction(() => state.itineraryItems.every(item => Number.isFinite(item._syncPosition)));
         await page.locator('#itineraryTransitDialog[open]').waitFor(); assert.equal(await page.locator('#itineraryTransitDialog [data-in=minutes]').first().inputValue(), '23', 'coming back keeps what was typed');
       }
       /* A stop changed elsewhere is never overwritten by an open draft. */
-      await page.evaluate(() => { state.itineraryItems = state.itineraryItems.map(item => item.id === 'peak' ? { ...item, duration: 40, transits: [{ trans: 'bus', duration: 40, cost: 0 }] } : item); });
       if (await page.locator('#itineraryTransitRoute[open]').count()) await page.locator('#itineraryTransitRoute [data-act=close]').first().click();
-      await page.click('#itineraryTransitSave'); await page.waitForTimeout(300); assert.equal((await plan()).find(item => item.id === 'peak').duration, 40);
+      // Changed and saved in one step, so nothing loading in between can undo the change first.
+      const stopped = await page.evaluate(() => { state.itineraryItems = state.itineraryItems.map(item => item.id === 'peak' ? { ...item, duration: 40, transits: [{ trans: 'bus', duration: 40, cost: 0 }] } : item); document.querySelector('#itineraryTransitSave').click(); return document.querySelector('#itineraryTransitDialog').textContent; });
+      assert.match(stopped, /다른 곳에서 바뀐 일정/); await page.waitForTimeout(300); assert(await page.locator('#itineraryTransitDialog[open]').count(), 'the draft stays open'); assert.notEqual((await plan()).find(item => item.id === 'peak').duration, 23);
       await page.evaluate(() => { TripLog.ui.sketch.closeAll(); Object.assign(state, { travelMode: 'overseas', country: '일본', countryCode: 'JP', city: '교토' }); render(); });
       await open(); assert.equal(new URL(await link.getAttribute('href')).hostname, 'www.google.com'); assert.equal(await page.locator('#itineraryTransitRoute iframe').count(), 1);
       assert.deepEqual(errors, []); await context.close();

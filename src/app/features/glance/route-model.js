@@ -50,19 +50,25 @@
   /* point(item) and home(stay) return { lat, lon } or null. */
   function build(view, { point, home, colors }) {
     const missing = [], beds = view.stays.map(stay => { const at = home(stay); if (!valid(at)) missing.push({ stay, name: stay.title }); return valid(at) ? { ...at, stay, name: stay.title, bed: true } : null; });
-    // A stop at the place to sleep is the bed itself, whatever the hour.
-    const asleep = at => beds.find(bed => bed && distance(bed, at) < .08);
+    // A nearby shop isn't a hotel. Only fold synthetic overnight endpoints
+    // into a matching visit. Two real visits always keep their own numbers.
+    const asleep = mark => beds.find(bed => bed && (
+      mark.item.linkedReservationId && mark.item.linkedReservationId === bed.stay.booking?.id ||
+      mark.item.theme === 'lodging' && distance(bed, mark.at) < .08));
     const bedOn = (index, night) => beds.find((bed, i) => bed && view.stays[i].from <= (night ? index : index - 1) && view.stays[i].last >= (night ? index : index - 1)) || null;
     const here = G.here(view), order = view.days.flatMap(day => G.marks(day).map(row => row.id)), now = order.indexOf(here);
     const days = view.days.map(day => {
       const marks = G.marks(day).map((mark, i) => { const at = mark.item && point(mark.item); if (!valid(at)) missing.push({ item: mark.item, name: mark.name, date: day.date }); return { ...mark, no: i + 1, at: valid(at) ? at : null, here: Boolean(here) && mark.id === here }; });
       const start = marks.length || !day.past ? bedOn(day.index, false) : null, end = bedOn(day.index, true), stops = [];
-      const add = row => { const last = stops.at(-1); if (last && distance(last, row) < .08) { if (Boolean(last.bed) !== Boolean(row.bed)) stops[stops.length - 1] = { ...last, ...row, bed: true, name: last.mark ? last.name : row.name }; return; } stops.push(row); };
-      if (start && marks.length) add(start);
-      marks.forEach(mark => { if (mark.at) { const bed = asleep(mark.at); add({ ...mark.at, mark, name: mark.name, ...(bed ? { bed: true, stay: bed.stay } : {}) }); } });
-      if (end && marks.length) add(end);
+      for (const mark of marks) if (mark.at) {
+        const bed = asleep(mark);
+        stops.push({ ...mark.at, mark, name: mark.name, ...(bed ? { bed: true, stay: bed.stay } : {}) });
+      }
+      if (start && marks.length && stops[0]?.stay !== start.stay) stops.unshift(start);
+      if (end && marks.length && stops.at(-1)?.stay !== end.stay) stops.push(end);
       const passed = mark => view.phase === 'after' || day.past || day.today && now >= 0 && order.indexOf(mark.id) <= now;
-      const legs = stops.slice(1).map((to, i) => ({ from: stops[i], to, done: to.mark ? passed(to.mark) : day.past || view.phase === 'after', bend: [.15, -.13, .19, .11, -.17][(day.index + i) % 5] * (distance(stops[i], to) > 60 ? .6 : 1) }));
+      const legs = stops.slice(1).map((to, i) => ({ from: stops[i], to, done: to.mark ? passed(to.mark) : day.past || view.phase === 'after', bend: [.15, -.13, .19, .11, -.17][(day.index + i) % 5] * (distance(stops[i], to) > 60 ? .6 : 1) }))
+        .filter(({ from, to }) => !from.rough && !to.rough && (to.mark?.no ?? marks.length + 1) === (from.mark?.no ?? 0) + 1 && distance(from, to) > .001);
       return { day, index: day.index, color: colors[day.index % colors.length], marks, stops, legs, end };
     });
     return { days, beds: beds.filter(Boolean), missing, points: days.flatMap(row => row.stops) };

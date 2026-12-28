@@ -31,7 +31,7 @@ export async function onRequestPost({ request, waitUntil }) {
       if (!answer.ok || !/json/i.test(answer.headers.get('Content-Type') || '')) { await answer.body?.cancel(); return null; }
       // Read as text only: ranking happens in the app. A remark means the map
       // server ran out of time, so the list may be cut short.
-      const value = await answer.text(); return value.length > SIZE || /"remark"\s*:/.test(value.slice(-600)) || !/"(elements|result)"\s*:/.test(value.slice(0, 900)) ? null : value;
+      const value = await answer.text(); return value.length > SIZE || /"remark"\s*:/.test(value.slice(-600)) || match.cut(value.slice(0, 900)) || !/"(elements|result)"\s*:/.test(value.slice(0, 900)) ? null : value;
     });
   } catch (_) { return say(503, 'busy'); }
   const reply = new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${KEEP}`, 'X-Content-Type-Options': 'nosniff' } });

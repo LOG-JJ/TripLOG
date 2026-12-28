@@ -179,7 +179,8 @@ function clearGoogleGeocodingApiKey() {
 }
 
 async function fetchGooglePlacesTextSearchCandidates(query, { context = "", near = null, signal = null } = {}) {
-  const jsCandidates = await fetchGooglePlacesTextSearchCandidatesViaJavaScript(query, { context, near, signal });
+  const jsCandidates = await fetchGooglePlacesTextSearchCandidatesViaJavaScript(query, { context, near, signal }).catch(() => null);
+  if (signal?.aborted) return [];
   if (Array.isArray(jsCandidates)) return jsCandidates;
   return fetchGooglePlacesTextSearchCandidatesViaRest(query, { context, near, signal });
 }
@@ -192,7 +193,7 @@ async function fetchGooglePlacesTextSearchCandidatesViaRest(query, { context = "
     const body = {
       textQuery: appendTripDestinationContext(query, context),
       languageCode: "ko",
-      maxResultCount: 5,
+      pageSize: 5,
     };
     const expectedCountryCode = getExpectedTripCountryCode();
     if (expectedCountryCode) body.regionCode = expectedCountryCode;
@@ -208,7 +209,7 @@ async function fetchGooglePlacesTextSearchCandidatesViaRest(query, { context = "
         "Accept": "application/json",
         "Content-Type": "application/json",
         "X-Goog-Api-Key": apiKey,
-        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.types,places.googleMapsUri",
+        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.types,places.googleMapsUri,places.addressComponents",
       },
       body: JSON.stringify(body),
     }, GEOCODE_TIMEOUT_MS);
@@ -239,17 +240,9 @@ function buildGooglePlacesLocationBias(context = "", near = null) {
     };
   }
 
-  const contextText = normalizeGeocodeContext(context || buildTripDestinationQuery());
-  if (state.travelMode === "domestic" && contextText.includes("제주")) {
-    return {
-      circle: {
-        center: { latitude: 33.3616, longitude: 126.5292 },
-        radius: 70000,
-      },
-    };
-  }
-
-  return null;
+  const city = window.TripLog.features?.travelCompanion?.toolsModel?.destination(state);
+  if (!city || !isValidLatLng(city.lat, city.lon)) return null;
+  return { circle: { center: { latitude: city.lat, longitude: city.lon }, radius: 40000 } };
 }
 
 function buildGooglePlacesJavaScriptLocationBias(context = "", near = null) {
@@ -275,7 +268,7 @@ async function fetchGooglePlacesTextSearchCandidatesViaJavaScript(query, { conte
 
     const request = {
       textQuery: appendTripDestinationContext(query, context),
-      fields: ["id", "displayName", "formattedAddress", "location", "types", "googleMapsURI"],
+      fields: ["id", "displayName", "formattedAddress", "location", "types", "googleMapsURI", "addressComponents"],
       language: "ko",
       maxResultCount: 5,
     };
@@ -305,7 +298,7 @@ function normalizeGoogleMapsJavaScriptPlaceResult(place) {
     lon: coords.lon,
     name: getGoogleMapsPlaceDisplayText(place?.displayName),
     location: place.formattedAddress || "",
-    countrycode: inferCountryCodeFromAddress(place.formattedAddress),
+    countrycode: place.addressComponents?.find(part => part.types?.includes('country'))?.shortText?.toUpperCase() || inferCountryCodeFromAddress(place.formattedAddress),
     state: inferStateFromAddress(place.formattedAddress),
     city: "",
     district: "",
@@ -341,7 +334,7 @@ function normalizeGooglePlacesTextSearchResult(place) {
     lon,
     name: place.displayName?.text || "",
     location: place.formattedAddress || "",
-    countrycode: inferCountryCodeFromAddress(place.formattedAddress),
+    countrycode: place.addressComponents?.find(part => part.types?.includes('country'))?.shortText?.toUpperCase() || inferCountryCodeFromAddress(place.formattedAddress),
     state: inferStateFromAddress(place.formattedAddress),
     city: "",
     district: "",
@@ -565,7 +558,8 @@ function pickBestGeocodeCandidate(candidates, query, context = "") {
     score += relevance;
     score += scoreGoogleGeocodePrecision(candidate);
     if (candidate.partialMatch) score -= 24;
-    if (candidate.state.includes("제주") || candidate.city.includes("제주") || candidate.district.includes("제주")) score += 12;
+    const city = normalizePlaceAlias(state.city);
+    if (city && locationKey.includes(city)) score += 12;
 
     return { candidate, score, relevance };
   });

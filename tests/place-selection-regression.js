@@ -34,7 +34,21 @@ assert.equal(link(googlePlace).get('query_place_id'), 'fixture-place-id');
 // Direct coordinates remain exact.
 assert.equal(c.buildGoogleMapPreviewQuery(c.createCoordinateTextPlaceCandidate('35.0158,135.6738')), '35.0158,135.6738');
 
-// Old synthetic matches can arrive from sync or drafts. Ignore the mismatched
+// Viewports and origins are not destination pins.
+const viewport = 'https://www.google.com/maps/@?api=1&map_action=map&center=35.61,139.72&zoom=12';
+assert.equal(c.createCoordinateTextPlaceCandidate(viewport), null);
+assert.equal(c.extractLatLngFromText('https://www.google.com/maps/place/Cafe/@35.61,139.72,17z'), null);
+assert.equal(c.extractLatLngFromText('https://www.google.com/maps/dir/?api=1&origin=35.61,139.72&destination=34.85,135.33').lat, 34.85);
+assert.equal(c.extractLatLngFromText('위도 -33.876, 경도 -71.5').lat, -33.876);
+const route = new URL(c.buildGoogleMapsRouteUrls([googlePlace, { ...googlePlace, placeId: 'branch-b' }], { travelMode: 'driving' }).external);
+assert.equal(route.searchParams.get('origin_place_id'), 'fixture-place-id');
+assert.equal(route.searchParams.get('destination_place_id'), 'branch-b');
+assert.equal(route.searchParams.get('travelmode'), 'driving');
+const stale = { ...googlePlace, coordinateSignature: 'old', mapQuery: '35.1,139.9' };
+assert.equal(c.getBestRouteCoordinates(stale, { requireSignature: false }), null);
+assert(!c.buildGoogleMapPreviewQuery(stale).includes('35.1,139.9'));
+assert.equal(link(stale).has('query_place_id'), false);
+// Legacy records can arrive from sync or drafts. Ignore the mismatched
 // coordinate and place ID in every navigation path without mutating the record.
 const legacy = { place: query, location: googleQuery, mapQuery: googleQuery,
   lat: otherCity.lat, lon: otherCity.lon, coordinateSource: 'map-match', googlePlaceId: 'wrong-city-id' };
