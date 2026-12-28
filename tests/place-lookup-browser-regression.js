@@ -67,9 +67,9 @@ async function main() {
       await page.reload(); await waitForApp(page); await page.waitForTimeout(600); assert.equal(await lost(1), 0); assert.equal(asked.length, 1, 'kept on this device');
 
       /* What an earlier version found, possibly wrong, is looked up again. */
-      await page.evaluate(() => { const rows = JSON.parse(localStorage.getItem('triplog.routePlaces.v5')).map(([key, row]) => [key, typeof row === 'object' ? [35, 139, 0] : row]); localStorage.removeItem('triplog.routePlaces.v5'); localStorage.setItem('triplog.routePlaces.v4', JSON.stringify(rows)); });
-      await page.reload(); await waitForApp(page); await page.evaluate(() => window.TripLog.features.itinerary.summary.setMode('edit')); await pickDay('2026-10-24'); await page.waitForFunction(() => localStorage.getItem('triplog.routePlaces.v5')); await page.waitForFunction(() => { const { routes, workspace } = window.TripLog.features.glance; return !routes.looking() && routes.missing(workspace.describe()) === 1; });
-      const again = await page.evaluate(() => [localStorage.getItem('triplog.routePlaces.v4'), localStorage.getItem('triplog.routePlaces.v5')]); assert.equal(again[0], null); assert(!again[1].includes('"lat":35,"lon":139,'), 'old answers are not carried over'); assert.equal(asked.length, 2);
+      await page.evaluate(() => { const rows = JSON.parse(localStorage.getItem('triplog.routePlaces.v6')).map(([key, row]) => [key, typeof row === 'object' ? [35, 139, 0] : row]); localStorage.removeItem('triplog.routePlaces.v6'); localStorage.setItem('triplog.routePlaces.v5', JSON.stringify(rows)); });
+      await page.reload(); await waitForApp(page); await page.evaluate(() => window.TripLog.features.itinerary.summary.setMode('edit')); await pickDay('2026-10-24'); await page.waitForFunction(() => localStorage.getItem('triplog.routePlaces.v6')); await page.waitForFunction(() => { const { routes, workspace } = window.TripLog.features.glance; return !routes.looking() && routes.missing(workspace.describe()) === 1; });
+      const again = await page.evaluate(() => [localStorage.getItem('triplog.routePlaces.v5'), localStorage.getItem('triplog.routePlaces.v6')]); assert.equal(again[0], null); assert(!again[1].includes('"lat":35,"lon":139,'), 'old answers are not carried over'); assert.equal(asked.length, 2);
 
       /* What nobody knows is set by hand, here with a shared short link. */
       await page.evaluate(() => { window.TripLog.features.itinerary.summary.setMode('edit'); }); await pickDay('2026-10-25');
@@ -77,6 +77,42 @@ async function main() {
       const finder = page.locator('#itineraryFinder[open]'); await finder.waitFor(); await finder.locator('#itineraryPlaceInput').fill('https://maps.app.goo.gl/AbCdEf123'); await finder.locator('#placeSearchButton').click();
       await finder.getByRole('radio', { name: /Little Shop/ }).waitFor(); assert.equal(await finder.getByRole('radio', { name: /Little Shop/ }).getAttribute('aria-checked'), 'true');
       const chosen = await page.evaluate(() => window.TripLog.features.itinerary.placeSearch.lookUpPlaces('https://maps.app.goo.gl/AbCdEf123', new AbortController()).then(rows => [rows[0].lat, rows[0].lon, rows[0].source])); assert.deepEqual(chosen, [35.7001, 139.7902, 'coordinate-text']);
+      await finder.locator('[data-act=choose]').click();
+      await page.locator('#itineraryEditor[open] #itinerarySubmitButton').waitFor();
+      assert.equal(await plan(), before, 'choosing a replacement must not edit the saved item before submit');
+      await page.evaluate(() => new Promise(resolve => {
+        document.getElementById('itineraryEditor').addEventListener('close', () => resolve(), { once: true });
+        TripLog.features.itinerary.editor.close();
+      }));
+      assert.equal(await plan(), before, 'cancel leaves the saved item untouched');
+      await page.evaluate(() => TripLog.features.glance.routes.findNow(TripLog.features.glance.workspace.describe(), 2));
+      await finder.locator('#itineraryPlaceInput').fill('https://maps.app.goo.gl/AbCdEf123');
+      await finder.locator('#placeSearchButton').click();
+      await finder.getByRole('radio', { name: /Little Shop/ }).waitFor();
+      await finder.locator('[data-act=choose]').click();
+      await page.locator('#itinerarySubmitButton').click();
+      await page.waitForFunction(() => !document.querySelector('#itineraryEditor[open]'));
+      const changed = () => page.evaluate(() => {
+        const item = findItineraryItem('2026-10-25-0');
+        return [item.place, item.lat, item.lon, item.date, item.time, item.coordinateSource, hasMatchingCoordinateSignature(item)];
+      });
+      const expected = ['Little Shop', 35.7001, 139.7902, '2026-10-25', '10:00', 'coordinate-text', true];
+      assert.deepEqual(await changed(), expected);
+      await page.reload(); await waitForApp(page); await pickDay('2026-10-25');
+      assert.deepEqual(await changed(), expected, 'place, coordinates and signature survive reload');
+      assert.equal(await lost(2), 0, 'the saved pin replaces the miss');
+      // Same name and address as the saved item, but a different pin.
+      await page.evaluate(() => {
+        const { editor, form } = TripLog.features.itinerary;
+        editor.open(form.draftOfItem(findItineraryItem('2026-10-25-0')), {
+          find: true, query: 'https://www.google.com/maps/place/Little+Shop/@35.7,139.79,17z/data=!8m2!3d35.7005!4d139.7906',
+        });
+      });
+      await finder.getByRole('radio', { name: /Little Shop/ }).nth(1).waitFor();
+      await finder.locator('[data-act=choose]').click();
+      await page.locator('#itinerarySubmitButton').click();
+      await page.waitForFunction(() => !document.querySelector('#itineraryEditor[open]'));
+      assert.deepEqual(await changed(), ['Little Shop', 35.7005, 139.7906, ...expected.slice(3)]);
       const check = await page.evaluate(async () => {
         const service = TripLog.services.maps.placeFinder, points = {};
         await service.find([{ key: 'a', name: '롯폰기 우나세', group: 'a' }], { onFound: (key, point) => { points[key] = point; } });
@@ -119,12 +155,14 @@ async function main() {
       const progressive = await page.evaluate(async () => {
         const service = TripLog.services.maps.placeFinder, seen = new Map(), start = performance.now();
         const places = Array.from({ length: 23 }, (_, index) => ({ key: index, name: 'Aurum' + String(index).padStart(2, '0'), group: index < 6 ? 'today' : 'later' }));
+        places.push({ key: 23, name: places[0].name, group: 'later' });
         await service.find(places, { onFound(key, at) {
           if (at && !seen.has(key)) seen.set(key, { preview: at.preview, ms: Math.round(performance.now() - start) });
         } });
         return { first: seen.get(0), last: seen.get(22), count: seen.size };
       });
-      assert.equal(progressive.count, 23);
+      assert.equal(progressive.count, 24);
+      assert.equal(asked.flatMap(row => row.names).filter(name => name === 'Aurum00').length, 1, 'a repeated name is only requested in one batch');
       assert(progressive.first.preview && progressive.first.ms < progressive.last.ms, 'first batch is visible before the slow batch');
       // Isolated Google JS client. No account, API call or key is used.
       const google = await page.evaluate(async () => {

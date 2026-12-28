@@ -171,8 +171,14 @@
     async function search(rows, context) {
       if (!rows.length || signal?.aborted) return;
       if (!context) { rows.forEach(row => failed.add(row.key)); return; }
-      const queue = [];
-      for (let i = 0; i < rows.length; i += M.BATCH) queue.push(rows.slice(i, i + M.BATCH));
+      // Batch names only once, but keep every stop's date and neighbours.
+      const groups = new Map(), queue = [];
+      for (const row of rows) {
+        if (!groups.has(row.name)) groups.set(row.name, []);
+        groups.get(row.name).push(row);
+      }
+      const unique = [...groups.values()];
+      for (let i = 0; i < unique.length; i += M.BATCH) queue.push(unique.slice(i, i + M.BATCH).flat());
       const multiple = queue.length > 1;
       async function worker() {
         while (queue.length && !signal?.aborted) {
@@ -190,7 +196,7 @@
       }
       await Promise.all([worker(), worker()]);
     }
-    const queries = new Map(), main = search(plain, at);
+    const queries = new Map(), descriptions = new Map(), main = search(plain, at);
     // A single rate-limited fallback queue also covers slow or unavailable batch
     // providers. Reuse the raw candidates, never another day's branch choice.
     let waiting = true;
@@ -221,6 +227,10 @@
     const unresolved = [];
     matches.forEach((got, i) => {
       const place = left[i];
+      if (got?.cluster) {
+        publish(place, got, { rough: true });
+        return;
+      }
       if (got?.area) {
         const linked = linkedPin(place, got, direct);
         if (linked) {
@@ -233,7 +243,7 @@
         publish(place, got, { confirmed: (got.exact || got.structure) && !failed.has(place.key) });
         return;
       }
-      if (got?.area) {
+      if (got?.area || got?.sure && got.rough) {
         publish(place, got, { rough: true });
         if (got.venue) return;
       }
@@ -245,7 +255,7 @@
     while (unresolved.length && !signal?.aborted) {
       const day = priority(), idx = day ? unresolved.findIndex(row => row.place.group === day) : -1;
       const [{ place, got }] = unresolved.splice(Math.max(0, idx), 1);
-      const dayPoints = nearby(place), inArea = row => (!got?.area || close(row, got, 3)) && M.plausible(place, row, dayPoints, row.location);
+      const dayPoints = nearby(place), inArea = row => (!got?.rough || close(row, got, 3)) && M.plausible(place, row, dayPoints, row.location);
       const name = await named(place, context, signal, dayPoints, queries).catch(() => { failed.add(place.key); return null; });
       if (signal?.aborted) break;
       if (name && inArea(name)) {
@@ -253,9 +263,10 @@
         publish(place, name, { rough: chain && !got?.area && !dayPoints.length, confirmed: !chain });
         continue;
       }
-      const extra = await written(place, context, signal).catch(() => null);
+      const key = JSON.stringify([place.name, place.location || '']);
+      if (!descriptions.has(key)) descriptions.set(key, written(place, context, signal).catch(() => null));
+      const extra = await descriptions.get(key);
       if (extra && inArea(extra)) publish(place, extra, { rough: true });
-      else if (got && !got.area && got.sure && inArea(got)) publish(place, got, { rough: true });
     }
     return { failed: [...failed].some(key => !fixed.has(key) || fixed.get(key).rough) };
   }

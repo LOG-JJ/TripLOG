@@ -64,6 +64,8 @@
   const PLAIN = /^(카페|커피|커피팜|식당|레스토랑|호텔|라멘|라면|스시|초밥|우동|소바|카레|이자카야|야키토리|베이커리|빵집|텐동|텐푸라|창고|문화센터|관광문화센터|센터|쇼핑몰|백화점|시장|공원|신사|미술관|박물관|역|공항|cafe|café|coffee|restaurant|hotel|bar|ramen|sushi|udon|soba|curry|tempura|bakery|izakaya|station|market|museum|park|shrine|temple|center|centre|house|kitchen|dining|roastery|store)$/i;
   // Names whose sound does not lead back to the sign on the door.
   const SIGNS = [
+    [/^차이나타운$/, '(china ?town|中華街|唐人街)'],
+    [/^터미널$/, '(terminal|ターミナル)'],
     [/^돈키(호테)?$/, '(don.?quijote|ドン.?キホーテ)'], [/^(칼디|칼디커피|칼디커피팜)$/, '(kaldi|カルディ)'], [/^키디랜드$/, '(kiddy ?land|キデ(ィ|イ)ランド)'], [/^산리오/, '(sanrio|サンリオ)'], [/^유니클로$/, '(uniqlo|ユニクロ)'], [/^(무인양품|무지)$/, '(muji|無印良品)'], [/^스타벅스/, '(starbucks|スターバックス)'], [/^블루보틀/, '(blue ?bottle|ブルーボトル)'],
     [/^(빅카메라)$/, '(bic ?camera|ビックカメラ)'], [/^요도바시(카메라)?$/, '(yodobashi|ヨドバシ)'], [/^애니메이트$/, '(animate|アニメイト)'], [/^만다라케$/, '(mandarake|まんだらけ)'], [/^다이소$/, '(daiso|ダイソー)'], [/^(세븐일레븐)$/, '(7.?eleven|seven.?eleven|セブン.?イレブン)'], [/^패밀리마트$/, '(family ?mart|ファミリーマート)'], [/^로손$/, '(lawson|ローソン)'],
     [/^이치란/, '(ichiran|一蘭)'], [/^잇푸도/, '(ippudo|一風堂)'], [/^(규카츠)?모토무라$/, '(motomura|もと村)'], [/^스시로$/, '(sushiro|スシロー)'], [/^쿠라스시$/, '(kura ?sushi|くら寿司)'], [/^마츠야$/, '(matsuya|松屋)'], [/^요시노야$/, '(yoshinoya|吉野家)'], [/^스키야$/, '(sukiya|すき家)'], [/^츠타야/, '(tsutaya|蔦屋)'], [/^로프트$/, '(loft|ロフト)'], [/^도큐핸즈|^핸즈$/, '(hands|ハンズ)'], [/^맥도날드$/, "(mcdonald.?s|マクドナルド)"],
@@ -79,13 +81,23 @@
   /* One word → a pattern for its sound or its sign. */
   function word(value, country) {
     const text = String(value).toLowerCase(); let list = [];
+    const terminal = text.match(/^(.+?공항)?제?(\d{1,2})터미널$/);
+    if (terminal) {
+      const airport = terminal[1] ? word(terminal[1], country) : '';
+      const number = terminal[2];
+      return `${airport.split(END).join('')}${GAP}((terminal ?${number}|t${number})([^a-z0-9]|$)|제?${number} ?터미널|第?${number}ターミナル)`;
+    }
     if (/^(footbridge|overpass)$/.test(text)) return '(^|[^a-z])(foot ?bridge|pedestrian (bridge|overpass)|overpass)([^a-z]|$)';
     if (!hangul(text)) { const safe = text.replace(/[^\p{L}\p{N}\p{M}]/gu, ''); return safe ? `${/^[a-z]/i.test(safe) ? START : ''}${[...safe].map(char => ({ o: '(o|ō|ou)', u: '(u|ū)' }[char] || char)).join("('|’|-)?")}` : ''; }
     const own = SIGNS.find(([test]) => test.test(text)); if (own) list.push(own[1]);
     const kind = KINDS.find(([test]) => test.test(text) && text.replace(test, '').length > 1), stem = kind ? text.replace(kind[0], '') : text, tail = kind ? `${GAP}${kind[1]}` : '';
     if (!own && size(stem) >= 2) {
       const japan = country === 'JP', far = japan && foreign(stem);
-      if (japan && !far) { list.push(`${START}${romaji(stem)}${tail}${END}`); if (kind) list.push(`${START}${romaji(text)}${END}`); }
+      if (japan && !far) {
+        list.push(`${START}${romaji(stem)}${tail}${END}`);
+        if (kind) list.push(`${START}${romaji(text)}${END}`);
+        if (kind && /궁$/.test(text)) list.push(`${START}${romaji(stem)}${GAP}g(u|ū|uu)${END}`);
+      }
       if (!japan || far || /[파-핗]/.test(stem)) { if (size(stem) >= 2) list.push(`${START}${loan(stem)}${tail}${!kind && /[터트드크]$/.test(stem) ? "s?" : ""}${END}`); }
       if (japan && !kind && size(stem) >= 3) { const sound = kana(stem); if (sound) list.push(sound); }
     }
@@ -116,14 +128,18 @@
   function patterns(names, { country = '', city = '' } = {}) {
     return names.slice(0, LIMIT).map(name => {
       const row = read(name, { country, city }), some = new Set(), best = new Set();
-      const firm = row.words.filter(item => !item.plain && size(item.text) >= 2), signs = firm.some(item => item.sign), list = firm.length ? firm : row.words;
+      const firm = row.words.filter(item => (!item.plain || item.sign) && size(item.text) >= 2), signs = firm.some(item => item.sign), list = firm.length ? firm : row.words;
       list.forEach((item, i) => {
         if (list.length > 1 && generic(item.text)) return;
         const alone = country !== 'JP' && list.every(other => other === item || generic(other.text)), station = /역$/.test(item.text), side = list.length > 1 && !alone && !item.sign && (signs || i === 0) || station;
         if (item.sole && (list.length > 1 || station)) (list.length > 1 ? some : best).add(item.sole);
         if (!side || !item.sole) some.add(item.pattern);
       });
-      if (list.length > 1) best.add(`${list[0].pattern.split(END).join('')}.*${(list[1].bare || list[1].pattern).split(END).join('')}`);
+      // The building or branch often comes last. Give it the same server-side
+      // priority as the first pair so a common city name cannot crowd it out.
+      for (const i of new Set([0, list.length - 2])) if (list[i] && list[i + 1]) {
+        best.add(`${list[i].pattern.split(END).join('')}.*${(list[i + 1].bare || list[i + 1].pattern).split(END).join('')}`);
+      }
       row.areas.forEach(item => some.add(item.sole || item.pattern));
       if (row.whole.length > 3) best.add(`^${row.whole}$`);
       best.forEach(item => some.add(item));
@@ -135,7 +151,7 @@
      each name has its own share of the answer: a common word in one name must
      not push the others out. */
   const NAMED = ['name', 'name:en', 'name:ko', 'alt_name', 'int_name'], quote = value => `'${value.replace(/'/g, "''")}'`, SHARE = 200, MOST = 8000;
-  const DULL = { highway: 'traffic_signals|bus_stop|motorway_junction|street_lamp|elevator', railway: 'stop|subway_entrance|switch|signal|platform', amenity: 'parking|parking_space|parking_entrance|bicycle_parking|bicycle_rental|motorcycle_parking|toilets|vending_machine|atm|bench|charging_station|post_box', public_transport: 'platform|stop_position|stop_area', type: 'route|route_master|restriction', tourism: 'information' };
+  const DULL = { highway: 'traffic_signals|bus_stop|motorway_junction|street_lamp|elevator', railway: 'stop|subway_entrance|switch|signal|platform', amenity: 'parking|parking_space|parking_entrance|bicycle_parking|bicycle_rental|motorcycle_parking|toilets|vending_machine|atm|bench|charging_station|post_box', public_transport: 'platform|stop_position|stop_area', type: 'route|route_master|restriction', information: 'board|guidepost|map|route_marker' };
   function requests(names, { near, country = '', city = '', reach = 65 } = {}) {
     const asks = patterns(names, { country, city }); if (!asks.length) return [];
     const [south, west, north, east] = box(near, reach), all = [...new Set(asks.flatMap(row => row.any))].join('|');
@@ -175,7 +191,7 @@
 
   const RAD = Math.PI / 180;
   function distance(a, b) { const dLat = (b.lat - a.lat) * RAD, dLon = (b.lon - a.lon) * RAD, h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLon / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(h))); }
-  const NAMES = [...NAMED, 'name:ja', 'name:ja_rm', 'name:ja-Latn', 'name:ja-Hira', 'name:ja_kana', 'official_name', 'short_name', 'brand', 'brand:en', 'branch'];
+  const NAMES = [...NAMED, 'alt_name:en', 'alt_name:ko', 'name:ja', 'name:ja_rm', 'name:ja-Latn', 'name:ja-Hira', 'name:ja_kana', 'official_name', 'short_name', 'brand', 'brand:en', 'branch', 'branch:en', 'branch:ko'];
   function spots(elements) {
     return (elements || []).map(row => {
       const lat = Number(row.lat ?? row.center?.lat), lon = Number(row.lon ?? row.center?.lon), tags = row.tags || {};
@@ -185,6 +201,7 @@
     }).filter(row => Math.abs(row.lat) <= 85 && Math.abs(row.lon) <= 180 && (row.lat || row.lon) && row.names.length);
   }
   const district = tags => tags.place || tags.railway === 'station' || tags.station || tags.boundary === 'administrative';
+  const mainBranch = /본점|本店|總店|总店|\b(?:honten|flagship|main (?:store|branch))\b/i;
   function standing(tags) {
     if (tags.highway === 'bus_stop' || tags.public_transport === 'platform' || tags.public_transport === 'stop_position' || tags.railway === 'stop' || tags.type === 'route' || tags.route) return -22;
     if (tags.highway === 'traffic_signals' || tags.railway === 'subway_entrance' || tags.amenity === 'parking' || tags.amenity === 'bicycle_parking' || tags.power || tags.waterway) return -18;
@@ -208,7 +225,13 @@
     if (conflictingNumber(place, address)) return false;
     if (friends.length < 2 || addressScore(place, address) >= 24 || /공항|airport|aéroport|空港|flughafen|aeropuerto/i.test(place.name)) return true;
     // A lone name well outside two nearby trusted stops needs corroboration.
-    if (friends.some(other => distance(friends[0], other) > 12)) return true;
+    if (friends.some(other => distance(friends[0], other) > 12)) {
+      // On a multi-city day, a stop between the two cities is plausible.
+      // A large side trip beyond both still needs independent evidence.
+      const gaps = friends.map(other => distance(other, point));
+      return gaps.some(km => km < 15) || friends.some((a, i) => friends.some((b, j) =>
+        i < j && gaps[i] + gaps[j] - distance(a, b) < 25));
+    }
     return friends.some(other => distance(other, point) < 25);
   }
   function addressScore(place, address) {
@@ -227,6 +250,7 @@
     [/(?:공항|空港|\bairport)$/i, 'airport'],
     [/(?:공원|公園|\bpark)$/i, 'park'],
     [/(?:미술관|박물관|美術館|博物館|\bmuseum)$/i, 'museum'],
+    [/(?:관광문화센터|관광안내소|観光センター|\b(?:tourist|visitor) (?:information )?cent(?:er|re))$/i, 'visitor'],
     [/(?:교차로|交差点|\bintersection)$/i, 'junction'],
   ];
   const facility = name => facilities.find(([test]) => test.test(tidy(name)))?.[1];
@@ -234,6 +258,7 @@
     if (!kind) return true;
     if (tags.boundary === 'administrative' || tags.place && !/^(square|island|islet)$/.test(tags.place) || tags.railway === 'station') return false;
     if (kind !== 'junction' && (tags.junction || /^(traffic_signals|crossing|motorway_junction)$/.test(tags.highway))) return false;
+    if (kind === 'visitor' && (tags.shop || tags.amenity || tags.highway) && tags.tourism !== 'information' && tags.amenity !== 'community_centre') return false;
     if (kind === 'bridge') return (tags.bridge && tags.bridge !== 'no') || tags.man_made === 'bridge'
       || /^(footway|pedestrian|path|steps)$/.test(tags.highway) || tags.type === 'bridge';
     return true;
@@ -279,7 +304,11 @@
     }
     const best = hits.sort((a, b) => b.count - a.count)[0];
     if (!best) return null;
-    if (hits.some(hit => hit.count === best.count && distance(hit.spot, best.spot) > .15)) return { ambiguous: true };
+    if (hits.some(hit => hit.count === best.count && distance(hit.spot, best.spot) > .15)) {
+      // Multiple buildings of the same chain describe the retailer itself.
+      if (best.tenant.every(item => !item.sign) && plan.words.some(item => item.sign && !best.tenant.includes(item))) return null;
+      return { ambiguous: true };
+    }
     return best;
   }
 
@@ -294,15 +323,29 @@
     const rows = places.map(place => ({ place, plan: read(place.name, { country, city }), kind: facility(place.name), list: [], anchor: null }));
     const sounds = item => [item.pattern, item.bare].filter(Boolean).map(regex);
     const hit = (spot, pattern) => { const test = regex(pattern); return spot.names.some(name => test.test(name)); };
-    const anchorOf = item => { const found = all.filter(spot => district(spot.tags) && spot.names.some(name => { const got = name.match(regex(item.sole || item.pattern)) || name.match(regex(item.pattern)); return got && name.replace(got[0], '').replace(/[ (].*|station|駅|역|[町区市]/gi, '').trim().length < 1; })); return found.sort((a, b) => distance(near, a) - distance(near, b))[0] || null; };
+    const districts = all.filter(spot => district(spot.tags));
+    function anchorOf(item, friends) {
+      const found = districts.filter(spot => (!item.bare || spot.tags.railway === 'station' || spot.tags.station) && spot.names.some(name => {
+        const got = name.match(regex(item.sole || item.pattern)) || name.match(regex(item.pattern));
+        return got && !name.replace(got[0], '').replace(/station|駅|역|[町区市]/gi, '').trim();
+      }));
+      // A day trip can be well outside the trip's main city. Prefer a nearby
+      // trusted stop or a town/station over a distant homonymous subdivision.
+      const score = spot => (friends.length ? Math.min(...friends.map(p => distance(p, spot))) : distance(near, spot) / 8)
+        - (/^(city|town)$/.test(spot.tags.place) ? 8 : spot.tags.railway === 'station' ? 4 : 0);
+      return found.sort((a, b) => score(a) - score(b))[0] || null;
+    }
     for (const row of rows) {
       row.venue = venueFor(row, venues, regex, { city, country });
       if (row.venue?.ambiguous) continue;
       const { words, areas } = row.venue ? { words: row.venue.tenant, areas: [] } : row.plan;
       const normalized = compact(row.place.name), total = words.reduce((sum, item) => sum + item.weight, 0) || 1;
-      row.anchor = row.venue?.spot || areas.map(anchorOf).find(Boolean) || null; row.wants = areas.length > 0;
-      const first = !row.kind && !row.venue && words.length > 1 ? words.map(item => ({ item, at: item.plain ? null : anchorOf(item) })) : [];
-      row.first = first.find(other => other.at)?.at || null;
+      const locate = item => anchorOf(item, row.place.friends || []);
+      const main = mainBranch.test(row.place.name);
+      row.anchor = row.venue?.spot || areas.map(locate).find(Boolean) || null; row.wants = areas.length > 0;
+      const first = !row.kind && !row.anchor && words.length > 1 ? words.map(item => ({ item, at: item.plain ? null : locate(item) })) : [];
+      const station = first.find(other => other.item.bare && other.at);
+      row.first = station?.at || first.find(other => other.at)?.at || null;
       row.terms = words.filter(item => !item.plain && !first.some(other => other.item === item && other.at)).map(item => item.text);
       for (const spot of all) {
         if (!compatible(row.kind, spot.tags)) continue;
@@ -313,9 +356,15 @@
         if (row.venue && !exact && words.some(item => !item.plain && !got.includes(item))) continue;
         let cover = exact ? 1 : got.reduce((sum, item) => sum + item.weight, 0) / total;
         const rest = words.filter(item => !got.includes(item)), helped = rest.find(item => { const at = first.find(other => other.item === item)?.at; return at && distance(at, spot) < 2.5; });
+        // A generic "district + hotel" label does not identify a property.
+        // Keep the district fallback separate from real lodging candidates.
+        if (!exact && row.place.theme === 'lodging' && rest.some(item => item.plain)
+          && (district(spot.tags) || row.first && !row.terms.length)) continue;
         const onlyDistrict = !exact && words.length > 1 && got.every(item => item.plain || first.find(other => other.item === item)?.at) && rest.some(item => !item.plain);
-        if (helped && !onlyDistrict) cover = Math.max(cover, .86);
-        if (cover < .62 || onlyDistrict) continue;
+        // A neighbourhood can account for its own part of a name, never
+        // for missing words in the business name.
+        if (helped && !onlyDistrict && rest.every(item => item.plain || first.some(other => other.item === item && other.at))) cover = Math.max(cover, .86);
+        if (cover < .62 || onlyDistrict || row.kind === 'visitor' && rest.some(item => item.sign)) continue;
         // "오르세 미술관" is not the town of Orsay.
         if (!exact && spot.tags.place && rest.some(item => item.plain)) continue;
         const over = spot.names.filter(name => got.some(item => sounds(item).some(test => test.test(name)))).map(name => { let left = name; got.forEach(item => { left = left.replace(sounds(item).find(test => test.test(left)) || '', ''); }); return left.replace(/[\s()・-]|station|駅|店|本店|honten|coffee|farm|\b(the|la|le|les|de|du|el|il|restaurant|cafe|café)\b|コーヒー|ファーム|building|japan/gi, ''); }), extra = Math.min(30, ...over.map(left => left.length)), more = Math.min(12, ...over.map(size));
@@ -328,14 +377,25 @@
         const other = !exact && rest.some(item => generic(item.text)) && !(rest.some(item => item.text === '공항') && spot.tags.aeroway === 'aerodrome');
         const address = addressOf(spot.tags), match = addressScore(row.place, address);
         if (match < 0) continue;
-        const branch = areas.some(item => hit(spot, item.pattern) || regex(item.pattern).test(address));
+        if (main && !exact && !match && !spot.names.some(name => mainBranch.test(name))) continue;
+        const branchName = compact(spot.tags.branch).replace(/(?:本店|支店|店|지점|점)$/, '');
+        const branch = areas.some(item => hit(spot, item.pattern) || regex(item.pattern).test(address))
+          || branchName.length >= 2 && (row.anchor || row.first)?.names.some(label => compact(label).replace(/[駅역区市]$/, '') === branchName);
+        if (!exact && row.wants && !row.anchor && branchName && !branch && !match) continue;
+        if (!exact && station && !got.includes(station.item) && distance(spot, station.at) > .8) continue;
         const food = /^(restaurant|cafe|fast_food|bar|pub|food_court|ice_cream)$/.test(spot.tags.amenity) || /^(bakery|pastry|confectionery)$/.test(spot.tags.shop);
         const category = row.place.theme === 'food' ? food ? 12 : district(spot.tags) || spot.tags.tourism === 'hotel' ? -30 : 0
           : row.place.theme === 'lodging' && /^(hotel|hostel|guest_house|apartment|motel)$/.test(spot.tags.tourism) ? 12
           : row.place.theme === 'shopping' && spot.tags.shop ? 10 : 0;
         if (row.first && (rest.length || spot.tags.shop || spot.tags.amenity) && !match && !branch && !/공항|airport/i.test(row.place.name)
           && !/^(city|town|state|province)$/.test(row.first.tags.place || '') && distance(row.first, spot) > 3) continue;
-        row.list.push({ spot, address, exact, more: other ? 12 : more, base: (row.kind === 'bridge' && (spot.tags.bridge === 'yes' || spot.tags.man_made === 'bridge') ? 18 : 0) + match + category + (branch ? 24 : 0) + (other ? -14 : 0) + cover * 100 + standing(spot.tags) + kind - Math.min(24, extra * 1.6) + (exact ? 14 : 0) });
+        const island = /^(island|islet)$/.test(spot.tags.place) && !row.place.name.endsWith('역');
+        const street = spot.tags.highway && /(?:거리|도리|street|road)$/i.test(row.place.name);
+        const structure = row.kind === 'bridge' && (spot.tags.bridge === 'yes' || spot.tags.man_made === 'bridge');
+        const base = match + category + cover * 100 + standing(spot.tags) + kind - Math.min(24, extra * 1.6)
+          + (exact ? 14 : 0) + (branch ? 24 : 0) + (other ? -14 : 0) + (structure ? 18 : 0) + (island || street ? 14 : 0);
+        const districtOnly = !exact && district(spot.tags) && rest.some(item => item.plain);
+        row.list.push({ spot, address, exact, more: other || districtOnly ? 12 : more, base });
       }
     }
     const answer = new Map(), settle = (row, friends) => {
@@ -350,7 +410,23 @@
       const rough = !best.exact && best.more > 3.2 || row.wants && !row.anchor && !row.plan.areas.some(item => hit(best.spot, item.pattern)) && !best.exact;
       const structure = row.kind === 'bridge' && (best.spot.tags.bridge === 'yes' || best.spot.tags.man_made === 'bridge')
         && row.plan.words.every(item => hit(best.spot, item.pattern));
-      const rival = ranked.find(item => (distance(item.spot, best.spot) > .025 || item.address && best.address && item.address !== best.address) && best.score - item.score < 6);
+      const rivals = ranked.filter(item => {
+        if (item === best || best.score - item.score >= 6) return false;
+        const gap = distance(item.spot, best.spot);
+        if (gap < 1 && item.spot.tags.wikidata && item.spot.tags.wikidata === best.spot.tags.wikidata) return false;
+        return gap > .025 || item.address && best.address && item.address !== best.address;
+      });
+      const rival = rivals.length > 0;
+      const tags = best.spot.tags;
+      const street = tags.highway && /(?:거리|도리|street|road)$/i.test(row.place.name);
+      const viewpoint = tags.tourism === 'viewpoint';
+      if (rival && (street || viewpoint) && rivals.every(({ spot }) => street
+        ? spot.tags.highway && spot.tags.name === tags.name && distance(spot, best.spot) < .65
+        : spot.tags.tourism === 'viewpoint' && distance(spot, best.spot) < .15)) {
+        // Adjacent entrances or sections of a street: retain an approximate
+        // position on the map, without choosing a navigable branch.
+        return { lat: best.spot.lat, lon: best.spot.lon, title: best.spot.names[0], rough: true, cluster: true, sure: false };
+      }
 
       return { lat: best.spot.lat, lon: best.spot.lon, title: best.spot.tags['name:ko'] || best.spot.tags.name || best.spot.names[0], address: best.address, score: Math.round(best.score), sure: !rival, exact: best.exact, structure, rough: rough || Boolean(rival) };
     };
@@ -369,10 +445,13 @@
       else answer.delete(row);
     }
     // Only the district is known: near enough to draw, and said so.
-    for (const row of rows) { if (answer.has(row)) continue; const at = row.anchor || row.first; if (!at) continue;
+    for (const row of rows) {
+      const at = row.anchor || row.first;
+      if (!at || answer.get(row)?.sure || answer.get(row)?.cluster) continue;
       // A small district far from the rest of the day is another of that name.
-      const small = !row.anchor && !/^(city|town)$/.test(at.tags.place || '') && at.tags.railway !== 'station', day = [...known(row), ...rows.filter(other => other !== row && other.place.group === row.place.group && answer.has(other) && !answer.get(other).area).map(other => answer.get(other))];
-      if (row.kind || !row.venue && !row.wants && (row.plan.words.length > 2 || !row.terms.length)) continue;
+      const small = !row.anchor && !/^(city|town)$/.test(at.tags.place || '') && at.tags.railway !== 'station', day = [...known(row), ...rows.filter(other => other !== row && other.place.group === row.place.group && answer.get(other)?.sure && !answer.get(other).rough).map(other => answer.get(other))];
+      const local = /^(quarter|neighbourhood|suburb|locality)$/.test(at.tags.place) || at.tags.railway === 'station';
+      if (row.kind || !row.venue && !row.wants && (!local && row.plan.words.length > 2 || !row.terms.length && row.place.theme !== 'lodging')) continue;
       if (!row.venue && !plausible(row.place, at, known(row))) continue;
       if (small && Math.min(...(day.length ? day : [near]).map(from => distance(from, at))) > (day.length ? 10 : 20)) continue;
       answer.set(row, { lat: at.lat, lon: at.lon, title: at.tags['name:ko'] || at.tags.name || '', rough: true, area: true, venue: Boolean(row.venue), terms: row.terms, score: 0 }); }

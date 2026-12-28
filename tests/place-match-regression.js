@@ -62,6 +62,36 @@ const find = (names, group = 'day') => M.choose(names.map(name => ({ name, group
     assert.equal(M.choose([{ name }], [town, chain], at)[0], null, 'no venue evidence, no distant branch');
   }
   const uk = { country: 'GB', city: 'London', near: { lat: 51.51, lon: -.13 } };
+  const endpoints = [{ lat: 51.3, lon: -.1 }, { lat: 51.5, lon: -.1 }];
+  assert(M.plausible({ name: 'Bakery' }, { lat: 51.4, lon: -.1 }, endpoints));
+  assert(!M.plausible({ name: 'Bakery' }, { lat: 51.8, lon: -.1 }, endpoints), 'multi-city days still reject large unrelated detours');
+  const twoRecords = [51.51, 51.511].map(lat => spot(lat, -.13, { name: 'Market Hall', wikidata: 'Q123', building: 'yes' }));
+  assert(M.choose([{ name: 'Market Hall' }], twoRecords, uk)[0].sure, 'one facility mapped twice');
+  const branches = twoRecords.map(({ lat, lon }) => spot(lat, lon, { name: 'Market Hall', 'brand:wikidata': 'Q123', shop: 'clothes' }));
+  const [ambiguous] = M.choose([{ name: 'Market Hall' }], branches, uk);
+  assert.equal(M.choose([{ name: 'Market Hall Main Branch', friends: [branches[0]] }], branches, uk)[0], null, 'nearby chain outlets do not identify a flagship');
+  assert(!ambiguous.sure && !ambiguous.cluster, 'neighbouring branches cannot share a pin by brand');
+  const streetParts = twoRecords.map(({ lat, lon }) => spot(lat, lon, { name: 'Cedar Street', highway: 'pedestrian' }));
+  const [road] = M.choose([{ name: 'Cedar Street' }], streetParts, uk);
+  assert(road.rough && road.cluster && !road.sure, 'a street split into sections is approximate');
+  const [stay] = M.choose([{ name: 'Cedar Hotel', theme: 'lodging' }], [
+    spot(51.51, -.11, { name: 'Cedar', railway: 'station' }),
+    spot(51.52, -.12, { name: 'Cedar', amenity: 'restaurant' }),
+  ], uk);
+  assert(stay.area && stay.rough && stay.lat === 51.51, 'a lodging nickname can only establish a district');
+  const mislabeled = spot(51.51, -.13, { name: 'West End', shop: 'gift' });
+  assert.equal(M.choose([{ name: 'West End Visitor Centre' }], [mislabeled], uk)[0], null);
+  const terminal = spot(35.78, 140.38, { name: 'Narita Airport Terminal 3', aeroway: 'terminal' });
+  const otherAirport = spot(35.55, 139.78, { name: 'Haneda Airport Terminal 3', 'name:ko': '제3터미널', aeroway: 'terminal' });
+  const otherNumber = spot(35.76, 140.37, { name: 'Narita Airport Terminal 30', aeroway: 'terminal' });
+  const terminalName = { name: '나리타공항3터미널' };
+  assert.equal(M.choose([terminalName], [otherAirport, otherNumber], at)[0], null);
+  assert.equal(M.choose([terminalName], [otherAirport, otherNumber, terminal], at)[0].lat, terminal.lat);
+  const visitor = spot(35.7106, 139.7965, { name: '浅草文化観光センター', 'name:en': 'Asakusa Culture and Tourism Center', tourism: 'information' });
+  const unrelated = spot(35.7139, 139.7931, { name: 'Don Qui Asakusa', shop: 'variety_store' });
+  const centre = { name: '아사쿠사 관광문화센터' };
+  assert.equal(M.choose([centre], [unrelated, ...elements], at)[0], null, 'a district name alone cannot identify a visitor centre');
+  assert.equal(M.choose([centre], [unrelated, visitor, ...elements], at)[0].lat, visitor.lat);
   const arcade = spot(51.52, -.11, { name: 'Cedar Arcade', shop: 'mall' });
   const retailer = spot(51.4, -.2, { name: 'Olive Kitchen', amenity: 'restaurant' });
   for (const name of ['Olive Kitchen Cedar Arcade', 'Cedar Arcade Olive Kitchen']) {

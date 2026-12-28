@@ -185,7 +185,10 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
     const rows = await Places().lookUpPlaces(query, job);
     if (find !== run || run.job !== job) return;
     run.busy = false; run.job = null;
-    const fresh = rows.filter(row => !base.some(other => other.place === row.place && other.location === row.location)).slice(0, 6);
+    // The same display text may carry a newly resolved or corrected pin.
+    const fresh = rows.filter(row => !base.some(other => other.place === row.place && other.location === row.location
+      && other.lat === row.lat && other.lon === row.lon && other.mapQuery === row.mapQuery
+      && (other.googlePlaceId || other.placeId || '') === (row.googlePlaceId || row.placeId || ''))).slice(0, 6);
     run.rows = [...fresh.slice(0, 1), ...base, ...fresh.slice(1), ...(ask && !fresh.some(row => row.source === 'coordinate-text') ? [ask] : [])]; run.on = fresh.length ? 0 : run.rows.length - 1; lookAt(run.rows[run.on]); finder.draw();
   }
   function choose(row) {

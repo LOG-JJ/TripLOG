@@ -9,12 +9,12 @@
 
   /* ---- Coordinates: saved with the stop, or looked up once on this device ---- */
   // Answers of the earlier version could be another place of a like name.
-  const FOUND = 'triplog.routePlaces.v5', DAY = 86400000, previews = new Map();
-  let found = null, looking = '', job = null, pause = 0, soon = 0, retries = 0, again = false, preferred = '';
+  const FOUND = 'triplog.routePlaces.v6', DAY = 86400000, previews = new Map(), attempted = new Set();
+  let found = null, looking = '', job = null, pause = 0, soon = 0, retries = 0, preferred = '';
   function lookups() {
     if (!found) try {
       found = new Map(JSON.parse(localStorage.getItem(FOUND) || '[]'));
-      for (const version of [2, 3, 4]) localStorage.removeItem('triplog.routePlaces.v' + version);
+      for (const version of [2, 3, 4, 5]) localStorage.removeItem('triplog.routePlaces.v' + version);
     } catch (_) { found = new Map(); }
     return found;
   }
@@ -75,7 +75,11 @@
       const index = marks.findIndex(mark => mark.id === item.id);
       const known = mark => mark.at && !mark.at.rough && !mark.at.preview;
       const adjacent = index < 0 ? [] : [marks.slice(0, index).findLast(known), marks.slice(index + 1).find(known)].filter(Boolean);
-      return { key: placeKey(item), name: item.place, location: item.location, link: item.mapQuery,
+      // Imported Google search text is often just the name plus the city.
+      // Don't pass it off as an independent address or geocode it a second time.
+      const queryOnly = isGoogleSearchOnlyItem(item) && item.place && clean(item.location) === clean(item.mapQuery)
+        && [state.city, state.country, [state.city, state.country].join(' ')].some(suffix => clean(item.location) === clean([item.place, suffix].join(' ')));
+      return { key: placeKey(item), name: item.place, location: queryOnly ? '' : item.location, link: item.mapQuery,
         group, theme: item.theme, order: index, friends: adjacent.map(mark => mark.at) };
     };
     const rows = route.missing.map(row => row.stay
@@ -85,7 +89,7 @@
     const seen = new Set(), day = first === null ? '' : view.dates[first];
     return rows.filter(row => row.name || row.location).map(row => ({ ...row, name: row.name || row.location, link: [row.link, row.location, row.name].find(value => /https?:\/\//i.test(String(value || ''))) || '' })).filter(row => !seen.has(row.key) && seen.add(row.key)).sort((a, b) => Number(b.group === day) - Number(a.group === day));
   }
-  const tried = row => { const at = lookups().get(row.key); return typeof at === 'number' && Date.now() - at < DAY; };
+  const tried = row => { const at = lookups().get(row.key); return typeof at === 'number' && Date.now() - at < DAY / 96; };
   async function lookUp(rows, quiet = false) {
     if (!rows.length || looking) return;
     const trip = looking = state.id, run = job = new AbortController(), hits = new Set(); redraw();
@@ -106,8 +110,17 @@
       failed = result.failed;
     } catch (_) { failed = true; }
     previews.clear(); looking = ''; job = null; if (state.id !== trip) { redraw(); return; }
-    // A place nobody knows is not asked about again today; a lost connection is.
-    if (failed) { const wait = 15000 * 2 ** retries; pause = Date.now() + wait; if (retries++ < 5) { again = true; setTimeout(() => { again = false; redraw(); }, wait + 200); } } else { retries = 0; for (const row of rows) if (!hits.has(row.key)) lookups().set(row.key, Date.now()); }
+    // Keep manual correction available even during provider retry backoff.
+    attempted.clear();
+    for (const row of rows) if (!hits.has(row.key)) attempted.add(row.key);
+    if (failed) {
+      const wait = 15000 * 2 ** Math.min(retries, 5);
+      pause = Date.now() + wait;
+      if (retries++ < 5) setTimeout(redraw, wait + 200);
+    } else {
+      retries = pause = 0;
+      for (const key of attempted) lookups().set(key, Date.now());
+    }
     keep(); redraw();
     if (!quiet) showToast(failed && !hits.size ? { title: '위치 찾기 실패', note: '연결 확인', icon: 'alert', tone: 'yellow' } : hits.size ? { title: `위치 ${hits.size}곳 찾음`, icon: 'pin', tone: 'pink' } : { title: '찾은 위치 없음', note: '지도 링크로 지정', icon: 'pin', tone: 'pink' });
   }
@@ -120,8 +133,19 @@
   }
   // The button: search once more, or choose the place by hand when that failed.
   function findNow(view, first = null) {
-    const rows = wanted(view, first), left = routesOf(view).missing.filter(row => row.item && (first === null || row.date === view.dates[first])), item = left.find(row => tried({ key: placeKey(row.item) }))?.item;
-    if (item && canWriteItinerary() && !rows.some(row => !tried(row))) { const saved_ = findItineraryItem(item.id); if (saved_) { window.TripLog.features.itinerary.editor.open(saved_, { find: true }); return; } }
+    const rows = wanted(view, first), left = routesOf(view).missing.filter(row => row.item && (first === null || row.date === view.dates[first]));
+    const item = left.find(row => {
+      const key = placeKey(row.item);
+      return attempted.has(key) || tried({ key }) || !navigator.onLine;
+    })?.item;
+    if (item && canWriteItinerary()) {
+      const savedItem = findItineraryItem(item.id);
+      if (savedItem) {
+        const { form, editor } = window.TripLog.features.itinerary;
+        editor.open(form.draftOfItem(savedItem), { find: true });
+        return;
+      }
+    }
     lookUp(rows);
   }
 
@@ -270,7 +294,7 @@
     const lost = (only === null ? route.missing : route.missing.filter(row => row.stay || row.date === view.days[only]?.date)).length, busy = Boolean(looking);
     part('tools').style.cssText = own?.low ? `position:absolute;inset:0 0 ${own.low}px;pointer-events:none` : 'position:static';
     part('tools').innerHTML = `${large?.open || own ? '' : `<button type="button" class="btn abs row ctr bg-white b" data-gl="map-large" aria-label="지도 크게 보기" style="right:12px;top:12px;width:44px;height:44px;border-radius:13px;box-shadow:0 2.5px 0 ${C.ink}">${ic('map', 22, 'yellow')}</button>`}
-      ${lost ? `<button type="button" class="btn abs row ctr g6 bg-white b f13 w8 nw" data-gl="map-find"${busy ? ' disabled' : ''} style="left:12px;top:${own?.top || 12}px;height:44px;padding:0 13px 0 10px;border-radius:13px;box-shadow:0 2.5px 0 ${C.ink};pointer-events:auto">${ic('pin', 18, 'pink')}${busy || again ? '찾는 중' : `위치 없음 ${lost}`}</button>` : ''}
+      ${lost ? `<button type="button" class="btn abs row ctr g6 bg-white b f13 w8 nw" data-gl="map-find"${busy ? ' disabled' : ''} style="left:12px;top:${own?.top || 12}px;height:44px;padding:0 13px 0 10px;border-radius:13px;box-shadow:0 2.5px 0 ${C.ink};pointer-events:auto">${ic('pin', 18, 'pink')}${busy ? '찾는 중' : `위치 없음 ${lost}`}</button>` : ''}
       ${status === 'failed' ? `<button type="button" class="btn abs row ctr g6 bg-white b f13 w8 nw" data-gl="map-retry" style="left:8px;bottom:8px;height:44px;padding:0 13px 0 10px;border-radius:13px">${ic('refresh', 18, 'sky')}지도 연결 안 됨</button>` : ''}
       ${ready ? credit() : status !== 'failed' && route.points.some(row => row.found) ? credit(true) : ''}${inset ? insetMarkup(route, inset, camera) : ''}`;
     if (ready) live.getSource('trip')?.setData(features(rows));
@@ -388,5 +412,5 @@
     let street = ''; try { street = await Street.picture({ ...camera, w, h }, { width: 4.5, lines: features(rows) }, { ratio }); } catch (_) { /* The paper version is complete on its own. */ }
     return { street: Boolean(street), html: `<div class="rel hid" style="width:${w}px;height:${h}px">${street ? `<img src="${street}" alt="" width="${w}" height="${h}">` : paper(w, h, rows, toScreen, 4.5)}${overlay}${street || route.points.some(row => row.found) ? `<span class="abs f12 nw" style="left:8px;bottom:6px;padding:2px 7px;border-radius:8px;background:rgba(255,255,255,.88);color:#4B556B;z-index:6">${street ? 'OpenFreeMap © OpenMapTiles ' : ''}© OpenStreetMap</span>` : ''}</div>` };
   }
-  window.TripLog.register('features.glance.routes', { attach: show, confirmedPoint, points: (view, only) => { const route = routesOf(view); return (only === null || only === undefined ? route.points : route.days[only].stops).length; }, wishPoint: point, missing: (view, only = null) => routesOf(view).missing.filter(row => only === null || row.date === view.dates[only]).length, looking: () => Boolean(looking) || again, seek, findNow, page, mountMap, release, act, still: still_, routesOf, badge, status: () => status });
+  window.TripLog.register('features.glance.routes', { attach: show, confirmedPoint, points: (view, only) => { const route = routesOf(view); return (only === null || only === undefined ? route.points : route.days[only].stops).length; }, wishPoint: point, missing: (view, only = null) => routesOf(view).missing.filter(row => only === null || row.date === view.dates[only]).length, looking: () => Boolean(looking), seek, findNow, page, mountMap, release, act, still: still_, routesOf, badge, status: () => status });
 })();
