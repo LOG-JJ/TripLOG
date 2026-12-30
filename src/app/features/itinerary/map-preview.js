@@ -1,8 +1,11 @@
 // Where a place opens in the traveler's map app.
 function buildPlaceMapUrl(item = {}) {
   if (isDomesticMapTrip()) {
-    const coords = getBestRouteCoordinates(item, { requireSignature: true });
-    if ((!item.place || item.place === '지도 좌표') && getNaverRouteCoordinates(coords || {})) return buildNaverDirectionsLink([{ place: '선택한 위치', ...coords }]).external;
+    const explicit = (item.source || item.coordinateSource) === 'coordinate-text';
+    const coords = getBestRouteCoordinates(item, { requireSignature: item.source !== 'coordinate-text' });
+    if ((explicit || !item.place || item.place === '지도 좌표') && getNaverRouteCoordinates(coords || {})) {
+      return buildNaverDirectionsLink([{ place: explicit && item.place || '선택한 위치', ...coords }]).external;
+    }
     return buildNaverSearchUrl(buildNaverMapsSearchQuery(item));
   }
   const url = new URL('https://www.google.com/maps/search/');

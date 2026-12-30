@@ -18,6 +18,7 @@ async function main() {
     await Promise.all([390, 1440].map(async width => {
       const context = await browser.newContext({ serviceWorkers: 'block', hasTouch: width < 768, reducedMotion: 'reduce', viewport: { width, height: 900 }, timezoneId: 'Asia/Seoul' }), asked = [], errors = [];
       context.setDefaultTimeout(15000);
+      let codeRedirects = 0;
       await seedTrip(context, { origin, user: { id: '00000000-0000-4000-8000-000000000098', email: 'lookup@example.test' }, expiry: Math.floor(Date.now() / 1000) + 3600, seed, marker: 'lookup-seed' });
       await context.route('**/*', async route => {
         const request = route.request(), url = new URL(request.url());
@@ -39,6 +40,17 @@ async function main() {
             spot(35.97, 139.45, { name: 'Unase', amenity: 'restaurant' }),
           ] } });
           return route.fulfill({ json: { elements } });
+        }
+        if (url.origin === origin && url.pathname === '/api/map-link' && request.postDataJSON().url.endsWith('/MockPin')) {
+          codeRedirects++;
+          await new Promise(resolve => setTimeout(resolve, 200));
+          return route.fulfill({ json: { url: 'https://www.google.com/maps/search/GQ29%2BCX5+' + encodeURIComponent('부천시 경기도') + '?entry=tts' } });
+        }
+        if (url.hostname === 'nominatim.openstreetmap.org' && url.searchParams.has('namedetails')) {
+          const name = url.searchParams.get('q');
+          assert(!url.searchParams.has('countrycodes'));
+          const city = { name, addresstype: 'town', lat: '37.50', lon: '126.77' };
+          return route.fulfill({ json: name === 'Testville' ? [city] : [city, { ...city, lat: '38.50' }] });
         }
         if (url.origin === origin && url.pathname === '/api/map-link' && request.postDataJSON().url.endsWith('/MockBranch')) {
           return route.fulfill({ json: { url: 'https://www.google.com/maps/place/우나기+나루세/@35.6616997,139.7328047,17z/data=!8m2!3d35.6616997!4d139.735385' } });
@@ -185,6 +197,42 @@ async function main() {
         return [items.map(item => item.placeId), request.region, request.locationBias.radius, new URL(directions).searchParams.get('destination_place_id')];
       });
       assert.deepEqual(google, [['selected', 'other'], 'JP', 40000, 'selected']);
+      // Immediately submit a manually named shared pin, before the debounce
+      // or the redirect completes. The open trip is in a different country.
+      await page.evaluate(() => {
+        const { editor, form } = TripLog.features.itinerary;
+        editor.open(form.draftOfItem(findItineraryItem('2026-10-25-0')), { find: true });
+      });
+      await finder.locator('[data-act=manual]').click();
+      await page.fill('#itineraryManualName', '공원 입구');
+      await page.fill('#itineraryLocationInput', 'https://maps.app.goo.gl/MockPin');
+      await page.click('#itineraryManual [data-act=use]');
+      await page.waitForFunction(() => !document.querySelector('#itineraryManual[open]'));
+      await page.click('#itinerarySubmitButton');
+      await page.waitForFunction(() => !document.querySelector('#itineraryEditor[open]'));
+      await page.reload(); await waitForApp(page);
+      assert.deepEqual(await changed(), ['공원 입구', 37.5010125, 126.769984375, ...expected.slice(3)]);
+      const pins = await page.evaluate(async () => {
+        const lookup = q => TripLog.features.itinerary.placeSearch.lookUpPlaces(q, new AbortController());
+        const link = 'https://maps.app.goo.gl/MockPin', [candidate] = await lookup(link);
+        let result;
+        await TripLog.services.maps.placeFinder.find([{ name: '공원 입구', key: 'pin', link }], { onFound: (_, pin) => { result = pin; } });
+        const stop = findItineraryItem('2026-10-25-0');
+        return [candidate.lon, result.confirmed, result.lat, buildGoogleMapsRouteStopQuery(stop),
+          (await lookup('GQ29+CX5 Testville'))[0]?.lon, (await lookup('GQ29+CX5 Ambiguous')).length,
+          (await lookup('GQ29+CX5')).length];
+      });
+      assert.deepEqual(pins, [126.769984375, true, 37.5010125, '37.5010125,126.7699844', 126.769984375, 0, 0]);
+      assert.equal(codeRedirects, 2, 'one redirect per page, shared by search and route');
+      await page.evaluate(() => {
+        const { editor, form } = TripLog.features.itinerary;
+        editor.open(form.draftOfItem(findItineraryItem('2026-10-25-0')), { find: true, query: 'V75V+9Q9 Paris, France' });
+      });
+      await finder.getByRole('radio', { name: /V75V/ }).waitFor();
+      await finder.locator('[data-act=choose]').click();
+      await page.click('#itinerarySubmitButton');
+      await page.waitForFunction(() => !document.querySelector('#itineraryEditor[open]'));
+      assert.deepEqual(await changed(), ['공원 입구', 48.8584125, 2.294484375, ...expected.slice(3)]);
       assert.deepEqual(errors, []); await context.close();
     }));
     console.log('PASS place lookup: one question for the trip, both maps drawn, kept on the device, plan untouched, shared link by hand');

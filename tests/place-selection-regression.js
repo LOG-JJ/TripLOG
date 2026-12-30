@@ -79,6 +79,12 @@ assert.equal(c.cleanSavedItineraryCoordinates({ ...legacy, coordinateSource: 'ph
 // Empty or partial domestic places keep a useful destination; absent/stale
 // coordinates must never produce a route to an invented location.
 c.state.travelMode = 'domestic'; c.state.city = '서울'; c.state.country = '대한민국';
+c.window.TripLog.shared = { plusCode: require('../src/app/shared/plus-code') };
+const namedPin = { ...c.createCoordinateTextPlaceCandidate('GQ29+CX5 부천시 경기도'), place: '공원 입구' };
+assert.equal(link(namedPin).get('elng'), '126.769984375');
+assert.equal(link(namedPin).get('etext'), '공원 입구');
+assert.equal(c.getBestRouteCoordinates({ place: '공원 입구', location: 'GQ29+CX5 부천시 경기도' }).lat, 37.5010125);
+assert.equal(c.getBestRouteCoordinates({ place: '부천', location: 'GQ29+CX5' }), null, 'do not combine a bare code with the stop name');
 assert.ok(!c.buildNaverMapsSearchQuery({}).includes('[object Object]'));
 assert.match(c.buildNaverMapsSearchQuery({ place: '호텔', location: '서울 종로구 사직로 161' }), /사직로 161/);
 const incompleteRoute = c.buildTripMapRouteUrls([{ place: '서울역' }, { place: '경복궁', lat: null, lon: '' }]);

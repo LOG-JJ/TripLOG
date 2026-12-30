@@ -50,6 +50,48 @@
   const isShort = value => /https?:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/)/i.test(String(value || ''));
   const linkIn = value => String(value || '').match(/https?:\/\/[^\s<>"'\]]+/i)?.[0]?.replace(/[.,;!)]*$/, '') || '';
   const links = new Map(), opening = new Map();
+
+  // Look up just the locality if it isn't in the offline catalog. Never bias
+  // the lookup to the current trip or use a geocoder's city centre as the pin.
+  const localities = new Map();
+  async function localityRows(locality) {
+    await waitForNominatimSlot();
+    const url = new URL('https://nominatim.openstreetmap.org/search');
+    url.search = new URLSearchParams({ format: 'jsonv2', q: locality, addressdetails: '1', namedetails: '1', limit: '6', dedupe: '1' });
+    const rows = await fetchWithTimeout(url.href, { credentials: 'omit', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } }, GEOCODE_TIMEOUT_MS).then(json);
+    if (!Array.isArray(rows)) return [];
+    const normalize = value => window.TripLog.shared.destinationScenes.normalize(value).replace(/[,，]/g, '');
+    const target = normalize(locality);
+    return rows.filter(row => {
+      if (!valid(row) || !/^(city|town|village|municipality|borough|suburb|quarter|neighbourhood|city_district)$/.test(row.addresstype)) return false;
+      // Account for every qualifier, e.g. a state or country. A partial match
+      // for a homonymous city in another country must not qualify.
+      const names = [row.name, ...Object.values(row.namedetails || {})].map(normalize).filter(Boolean);
+      const address = [...Object.values(row.address || {}), ...names].map(normalize).filter(Boolean).sort((a, b) => b.length - a.length);
+      let rest = target, matched = false;
+      while (rest) {
+        const word = address.find(part => rest.startsWith(part));
+        if (!word) return false;
+        if (names.includes(word)) matched = true;
+        rest = rest.slice(word.length);
+      }
+      return matched;
+    }).map(row => ({ lat: Number(row.lat), lon: Number(row.lon) }));
+  }
+  async function resolveCode(plus, signal) {
+    if (plus.point) return plus.point;
+    const { code, locality } = plus;
+    if (signal?.aborted || ![4, 6].includes(code.indexOf('+')) || !/^[\p{L}\p{M}\d\s.,，'’()-]{2,100}$/u.test(locality)) return null;
+    if (!localities.has(locality)) {
+      localities.set(locality, localityRows(locality).catch(() => { localities.delete(locality); return []; }));
+      if (localities.size > 64) localities.delete(localities.keys().next().value);
+    }
+    const rows = await localities.get(locality);
+    if (signal?.aborted || !rows.length) return null;
+    const pins = rows.map(near => window.TripLog.shared.plusCode.decode(code, near));
+    return pins.every(pin => pin && pin.lat === pins[0]?.lat && pin.lon === pins[0]?.lon) ? pins[0] : null;
+  }
+
   async function openLink(value, signal) {
     const url = linkIn(value); if (!url) return null;
     let full = url;
@@ -68,6 +110,10 @@
       if (signal?.aborted || !full) return null;
     }
     const [read] = window.TripLog.shared.placeText.links(full); if (read?.kind !== 'map') return null;
+    if (read.plus) {
+      const point = await resolveCode(read.plus, signal);
+      return { url: full, name: read.name, address: read.name, plus: read.plus, ...point };
+    }
     let name = read.name || ''; const query = (() => { try { const at = new URL(full); return at.searchParams.get('q') || decodeURIComponent((at.pathname.match(/\/maps\/place\/([^/]+)/)?.[1] || '').replace(/\+/g, ' ')); } catch (_) { return ''; } })();
     if (/^[?\d.\-, ]*$/.test(name)) name = '';
     return { url: full, name, address: query.includes(',') ? query.slice(query.indexOf(',') + 1).trim() : '', ...(valid(read) ? { lat: read.lat, lon: read.lon } : {}) };
@@ -157,13 +203,23 @@
       else { fixed.set(place.key, value); provisional.delete(place.key); }
       onFound(place.key, value);
     }
-    const byLink = places.filter(place => place.link), plain = places.filter(place => !place.link);
+    const byLink = [], plain = [], codes = [];
+    for (const place of places) {
+      if (place.link) { byLink.push(place); continue; }
+      const reader = window.TripLog.shared.plusCode;
+      const plus = reader.read(place.location) || reader.read(place.name);
+      if (!plus) { plain.push(place); continue; }
+      codes.push(resolveCode(plus, signal).then(point => {
+        if (point) publish(place, point, { confirmed: true });
+        else failed.add(place.key);
+      }));
+    }
     const linksDone = resolveLinks(byLink, { signal, onLink(place, got) {
       if (valid(got)) {
         direct.push({ ...got, label: place.name });
         publish(place, got, { confirmed: true });
       }
-      else if (!got && isShort(place.link)) failed.add(place.key);
+      else if (got?.plus || !got && isShort(place.link)) failed.add(place.key);
       else deferred.push(got?.name ? { ...place, name: got.name, location: got.address || place.location } : place);
     } });
     const at = plain.length ? await around() : null;
@@ -215,7 +271,7 @@
     };
     const timer = at && setTimeout(() => assist().catch(() => {}), 400);
     const settled = main.finally(() => { waiting = false; clearTimeout(timer); });
-    await linksDone;
+    await Promise.all([linksDone, ...codes]);
     if (!plain.length && !deferred.length) return { failed: failed.size > 0 };
     const context = at || (deferred.length ? await around() : null);
     await Promise.all([settled, search(deferred, context)]);
@@ -272,5 +328,5 @@
   }
   /* What one name could be, for choosing by hand. */
   async function list(name, signal) { const at = await around(); if (!at || signal?.aborted) return []; return M.list(name, await elements([name], at, signal), at); }
-  window.TripLog.register('services.maps.placeFinder', { find, list, openLink, resolveLinks, isShort, around });
+  window.TripLog.register('services.maps.placeFinder', { find, list, openLink, resolveLinks, resolveCode, isShort, around });
 })();

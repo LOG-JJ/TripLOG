@@ -110,6 +110,26 @@ const find = (names, group = 'day') => M.choose(names.map(name => ({ name, group
   const [area] = M.choose([{ name: '롯폰기 우나세' }], [far, stationAt], at);
   assert(T.find('https://maps.app.goo.gl/ExampleLink')[0]?.url.endsWith('ExampleLink'), 'a short link survives importing text');
   assert.equal(T.links('https://www.google.com/maps/@?api=1&map_action=map&center=35.61,139.72')[0].lat, undefined);
+  const codes = require('../src/app/shared/plus-code');
+  const shared = 'https://www.google.com/maps/search/GQ29%2BCX5+' + encodeURIComponent('부천시 경기도') + '?entry=tts';
+  const pin = { lat: 37.5010125, lon: 126.769984375 };
+  assert.deepEqual(codes.read('8q98gq29+cx5').point, pin);
+  assert.deepEqual(codes.read('https://www.google.com/maps/search/8Q98GQ29+CX5').point, pin);
+  assert.deepEqual(codes.read('GQ29+CX5 Bucheon-si, Gyeonggi-do, South Korea').point, pin);
+  assert.deepEqual(T.links(shared)[0].plus.point, pin);
+  assert.equal(T.find(shared)[0].lon, pin.lon);
+  assert.equal(T.find('V75V+9Q9 Paris, France')[0].lat, 48.8584125);
+  assert.deepEqual(codes.read('https://maps.google.com/?q=46V8%2B74F+Sydney,+Australia').point,
+    { lat: -33.8568125, lon: 151.215296875 });
+  assert.equal(codes.read('https://www.google.co.jp/maps/place/MP6P%2BM5C+東京/@12.3,45.6,10z').point.lon, 139.735390625);
+  assert.equal(codes.read('https://www.google.com/maps/search/?api=1&query=Q257%2B6Q5+New+York,+USA').point.lon, -73.985515625);
+  assert.equal(codes.read('https://www.google.com/maps/dir/?origin=8Q98GQ29%2BCX5&destination=9G8F%2B6XQ+Zürich').point.lat, 47.3655875);
+  assert.equal(T.links(shared.split('?')[0] + '/data=!3d35.123!4d139.123')[0].lat, 35.123, 'explicit markers take priority');
+  for (const input of ['GQ29+CX5', 'GQ29+CX5 Unknown City', 'V75V+9Q9 Paris, Texas', 'V75V+9Q9 Paris, Australia',
+    '29+CX5 Bucheon', '8Q98GQ29+', 'ZZZZZZZZ+ZZ', 'Coffee+Cake', 'https://example.com/maps/search/8Q98GQ29%2BCX5',
+    'https://www.google.com/maps/dir/?origin=8Q98GQ29%2BCX5', 'https://www.google.com/maps/@?center=8Q98GQ29%2BCX5']) {
+    assert(!codes.read(input)?.point, input);
+  }
   assert(area.rough && area.area, 'a district is only approximate');
   by(area, stationAt.lat, stationAt.lon, 'the region is used when no shop matches');
   for (const name of ['우나기 나루세 롯폰기점', '롯폰기 우나기 나루세', '鰻の成瀬 六本木店']) {

@@ -23,18 +23,25 @@ async function lookUpPlaces(query, controller, { allowGoogle = false } = {}) {
 }
 
 async function fetchPlaceSearchResults(query, controller, { allowGoogle = false } = {}) {
-  const coordinateCandidate = createCoordinateTextPlaceCandidate(query);
-  if (coordinateCandidate) return [coordinateCandidate];
+  const direct = createCoordinateTextPlaceCandidate(query);
+  if (direct) return [direct];
 
   // A link shared from a map app says exactly where it is, or at least a name.
   const finder = window.TripLog.services.maps.placeFinder; let linkAddress = "";
   if (/https?:\/\//i.test(query)) {
     const link = await finder.openLink(query, controller.signal);
     if (!link || controller.signal.aborted) return [];
+    if (link.plus) return Number.isFinite(link.lat) ? [coordinateCandidate(link, link.plus.label)] : [];
     if (Number.isFinite(link.lat)) return [{ id: `coordinate-text:${link.lat},${link.lon}`, place: link.name || "지도 좌표", location: link.address || link.name || `위도 ${link.lat}, 경도 ${link.lon}`,
       mapQuery: link.url, placeId: getRouteGooglePlaceId({ mapQuery: link.url }), lat: link.lat, lon: link.lon, type: "직접 좌표", source: "coordinate-text", precision: "exact" }];
     if (!link.name) return [];
     query = link.name; linkAddress = link.address;
+  } else {
+    const plus = window.TripLog.shared.plusCode.read(query);
+    if (plus) {
+      const point = await finder.resolveCode(plus, controller.signal);
+      return point ? [coordinateCandidate(point, plus.label)] : [];
+    }
   }
 
   const googleResults = allowGoogle && hasGoogleGeocodingApiKey() ? await fetchGooglePlacesPlaceSearchResults(query, controller) : [];
@@ -65,13 +72,16 @@ async function fetchPlaceSearchResults(query, controller, { allowGoogle = false 
 function createCoordinateTextPlaceCandidate(query) {
   const coords = extractLatLngFromText(query);
   if (!coords) return null;
-  const placeName = extractGoogleMapsPlaceName(query) || "지도 좌표";
+  return coordinateCandidate(coords, coords.label, query);
+}
 
+function coordinateCandidate(coords, label, query = "") {
   return {
     id: `coordinate-text:${coords.lat},${coords.lon}`,
-    place: placeName,
-    placeId: getRouteGooglePlaceId({ mapQuery: query }),
-    location: `위도 ${coords.lat}, 경도 ${coords.lon}`,
+    place: label || extractGoogleMapsPlaceName(query) || "지도 좌표",
+    placeId: label ? "" : getRouteGooglePlaceId({ mapQuery: query }),
+    location: label || `위도 ${coords.lat}, 경도 ${coords.lon}`,
+    ...(label ? { plusCode: true } : {}),
     mapQuery: `${coords.lat},${coords.lon}`,
     lat: coords.lat,
     lon: coords.lon,
@@ -317,6 +327,7 @@ function normalizePlaceSearchResult(result) {
 }
 
 function createGoogleMapSearchCandidate(query, googleMapQuery) {
+  if (window.TripLog.shared?.plusCode?.read(query) || window.TripLog.services?.maps?.placeFinder?.isShort(query)) return null;
   const cleanQuery = googleMapQuery || buildGoogleMapsSearchQuery(query);
   if (!cleanQuery) return null;
   return {

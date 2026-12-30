@@ -402,5 +402,29 @@
     if (/[,&/;+＆]|\s(?:and|및)\s/i.test(String(destination.city || ''))) return result(null, 'multiple');
     return result(null, 'unknown');
   }
-  return Object.freeze({ resolve, normalize, catalog: data.catalog, themes: data.themes });
+  // A shared location has its own geography, independent of the open trip.
+  // Match the entire locality, including any province and country qualifiers.
+  function cityForLocality(value) {
+    const words = value.split(/[\s,，]+/u).filter(Boolean);
+    const matches = new Set();
+    function collect(parts, nation) {
+      const variants = [parts.join(' ')];
+      if (parts.length === 2) variants.push(parts[1] + ' ' + parts[0]);
+      for (const variant of variants) {
+        for (const item of aliases.get(normalize(variant)) || []) {
+          if (item.kind === 'city' && (!nation || item.countryCodes.includes(nation))
+            && resolve({ city: variant, countryCode: item.countryCodes[0] }).destinationId === item.id) matches.add(item.id);
+        }
+      }
+    }
+    collect(words);
+    for (let i = 1; i < words.length; i++) {
+      const left = words.slice(0, i), right = words.slice(i);
+      const first = countries.get(normalize(left.join(' '))), last = countries.get(normalize(right.join(' ')));
+      if (first) collect(right, first);
+      if (last) collect(left, last);
+    }
+    return matches.size === 1 ? [...matches][0] : '';
+  }
+  return Object.freeze({ resolve, normalize, cityForLocality, catalog: data.catalog, themes: data.themes });
 });

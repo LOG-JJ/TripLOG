@@ -148,7 +148,7 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
     if (isDomesticMapTrip()) { let host = slot.querySelector('.triplog-domestic-map'); if (!host) { slot.replaceChildren(); host = document.createElement('div'); host.className = 'triplog-domestic-map'; host.style.cssText = 'position:absolute;inset:0;height:100%'; slot.append(host); } renderEmbeddedDomesticMap(host, [item], { isCurrent: () => slot.isConnected && slot.dataset.shown === key }); return; }
     const frame = document.createElement('iframe'); frame.title = 'Google 지도 위치 미리보기'; frame.referrerPolicy = 'no-referrer-when-downgrade'; frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0'; frame.src = buildPlaceEmbedUrl(item); slot.replaceChildren(frame);
   };
-  const lookAt = item => { look = item ? { item, key: JSON.stringify([item.place, item.location, item.lat, item.lon, item.mapQuery]) } : null; };
+  const lookAt = item => { look = item && !item.dull ? { item, key: JSON.stringify([item.place, item.location, item.lat, item.lon, item.mapQuery]) } : null; };
   const mapBox = (w, h, st) => `<div class="rel hid bg-wash" style="width:${w}px;height:${h}px;${st}" role="group" aria-label="지도에서 본 위치"><div data-hold data-key="lookmap" data-look-map style="position:absolute;inset:0"></div>${look ? `<a href="${esc(buildPlaceMapUrl(look.item))}" data-map-link target="_blank" rel="noopener noreferrer" class="btn abs g6 bg-white b f14 w8 nw" style="right:10px;top:10px;height:44px;border-radius:14px;padding:0 13px 0 10px;box-shadow:0 2.5px 0 ${C.ink};z-index:4">${gm(22)}${mapName()} 열기</a>` : `<div class="abs row ctr" style="inset:0">${S.picture('travel', 150)}</div>`}</div>`;
   const credit = source => ({ 'google-places': `${gm(16)}Google Maps`, 'nominatim-search': '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>', 'knowledge-search': 'Wikipedia' }[source] || '');
   function results(w) {
@@ -181,7 +181,7 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
   async function search() {
     const query = find.query.trim(); if (!query) return;
     find.job?.abort(); const job = find.job = new AbortController(), run = find, base = find.rows.filter(row => row.current), ask = Places().createGoogleMapSearchCandidate(query, appendTripDestinationContext(query));
-    run.busy = true; run.asked = true; run.rows = [...base, ...(ask ? [ask] : [])]; run.on = run.rows.length - 1; lookAt(run.rows[run.on]); finder.draw();
+    run.busy = true; run.asked = true; run.rows = [...base, ...(ask ? [ask] : [])]; run.on = ask ? run.rows.length - 1 : -1; lookAt(run.rows[run.on]); finder.draw();
     const rows = await Places().lookUpPlaces(query, job);
     if (find !== run || run.job !== job) return;
     run.busy = false; run.job = null;
@@ -189,10 +189,15 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
     const fresh = rows.filter(row => !base.some(other => other.place === row.place && other.location === row.location
       && other.lat === row.lat && other.lon === row.lon && other.mapQuery === row.mapQuery
       && (other.googlePlaceId || other.placeId || '') === (row.googlePlaceId || row.placeId || ''))).slice(0, 6);
-    run.rows = [...fresh.slice(0, 1), ...base, ...fresh.slice(1), ...(ask && !fresh.some(row => row.source === 'coordinate-text') ? [ask] : [])]; run.on = fresh.length ? 0 : run.rows.length - 1; lookAt(run.rows[run.on]); finder.draw();
+    run.rows = [...fresh.slice(0, 1), ...base, ...fresh.slice(1), ...(ask && !fresh.some(row => row.source === 'coordinate-text') ? [ask] : [])]; run.on = fresh.length ? 0 : ask ? run.rows.length - 1 : -1; lookAt(run.rows[run.on]); finder.draw();
   }
   function choose(row) {
     if (!row) return;
+    if (row.plusCode) {
+      const { plusCode, ...pin } = row;
+      const previous = draft()?.place;
+      row = { ...pin, place: previous && !window.TripLog.shared.plusCode.read(previous) && !/^https?:/i.test(previous) ? previous : pin.place };
+    }
     if (guest) { const { done } = guest, { current, ...value } = row; finder.close(); done(value); return; }
     const to = draft();
     if (!row.current) {
@@ -206,26 +211,54 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
   /* ---- By hand ---- */
   function handItem() {
     const name = hand.name.trim(), where = hand.where.trim(), at = where && Places().createCoordinateTextPlaceCandidate(where);
-    if (at) return { ...at, place: name || at.place, location: at.location };
+    if (at) {
+      const { plusCode, ...pin } = at;
+      return { ...pin, place: name || pin.place };
+    }
     const opened = hand.opened?.where === where ? hand.opened.at : null;
     if (opened && Number.isFinite(opened.lat)) return { ...Places().createCoordinateTextPlaceCandidate(`${opened.lat},${opened.lon}`), place: name || opened.name || '지도 좌표', location: opened.address || opened.name || `위도 ${opened.lat}, 경도 ${opened.lon}` };
+    if (opened?.plus || window.TripLog.shared.plusCode.read(where)) return { dull: true };
     if (opened?.name) return { place: name || opened.name, location: opened.address || opened.name, mapQuery: where, source: 'manual-address' };
     const named = /^https?:/i.test(where) ? Places().extractGoogleMapsPlaceName(where) : '';
     if (/^https?:/i.test(where)) return named ? { place: name || named, location: named, mapQuery: where, source: 'manual-address' } : { place: name, location: name, mapQuery: where, source: 'manual-address', dull: true };
     return name || where ? { id: `manual-address:${where}`, place: name || where, location: where || name, source: 'manual-address' } : null;
   }
+  function unfold(submit = false) {
+    const mine = hand, where = mine.where.trim(), service = window.TripLog.services.maps.placeFinder;
+    if (mine.opened?.where === where && (mine.opened.busy || mine.opened.at || !submit)) return mine.opened.pending;
+    const plus = window.TripLog.shared.plusCode.read(where);
+    const link = service.isShort(where) || (plus && /^https?:/i.test(where));
+    if (plus?.point || !link && !(submit && plus)) return;
+    const opened = mine.opened = { where, busy: true };
+    opened.pending = (link ? service.openLink(where) : service.resolveCode(plus).then(point => ({ ...point, name: plus.label, plus })))
+      .then(at => { opened.at = at; }).catch(() => { opened.at = null; }).finally(() => {
+        opened.busy = false;
+        if (hand === mine && mine.opened === opened && mine.where.trim() === where && manual?.isOpen()) {
+          lookAt(handItem()); manual.draw();
+        }
+      });
+    manual.draw();
+    return opened.pending;
+  }
+  async function useManual() {
+    const mine = hand, where = mine.where.trim();
+    clearTimeout(mine.timer);
+    await unfold(true);
+    if (hand !== mine || mine.where.trim() !== where || !manual?.isOpen()) return;
+    const item = handItem();
+    if (!item?.place || item.dull) return;
+    manual.close(); choose(item);
+  }
   function openManual() {
     const row = draft(); hand = { name: find.query && !/^https?:/i.test(find.query) ? find.query.trim() : row.place, where: row.place && !/^위도/.test(row.location) && row.location !== row.place ? row.location : '', timer: 0 };
     const refresh = () => { clearTimeout(hand.timer); hand.timer = setTimeout(() => { if (!manual?.isOpen()) return; lookAt(handItem()); manual.draw(); unfold(); }, 600); };
-    // A short link is opened by the server; the form shows where it leads.
-    const unfold = async () => { const mine = hand, where = mine.where.trim(), finder = window.TripLog.services.maps.placeFinder; if (!finder.isShort(where) || mine.opened?.where === where) return; mine.opened = { where, at: null, busy: true }; manual.draw(); const at = await finder.openLink(where); if (hand !== mine || mine.opened.where !== where) return; mine.opened = { where, at }; if (manual?.isOpen()) { lookAt(handItem()); manual.draw(); } };
     manual ||= S.screen({ id: 'itineraryManual', kind: 'page', side: true, width: () => deskQuery.matches ? 390 : 560, plain: true, back: true, title: '직접 입력', after: at => { placeFinder(manual, at); candidateMap(manual.find('[data-look-map]')); }, onClose: () => { clearTimeout(hand?.timer); if (find && finder?.isOpen()) { lookAt(find.rows[find.on]); finder.draw(); } },
       draw: ({ w, page }) => {
         const item = handItem(), h = page ? Math.max(260, Math.min(460, innerHeight - 380)) : 300, ok = item && !item.dull && hand.where, dull = item?.dull ? `<p class="m0 mt6 f13 w6 c-sub" role="status">${hand.opened?.busy ? '링크 여는 중' : '링크 위치 확인 실패. 주소 입력 권장'}</p>` : '';
         const fields = `${S.field('이름', 'edit', 'yellow', { value: hand.name, id: 'itineraryManualName', at: 'data-in="name"', max: 80 })}<div class="mt16">${S.field(`주소 또는 ${mapName()} 링크`, 'link', 'sky', { value: hand.where, id: 'itineraryLocationInput', at: 'data-in="where"', max: 1000, r: ok ? ic('check', 20, null, C.green) : '' })}</div>${dull}`;
         const foot = `<div class="row g10"><div class="no" style="width:112px">${B('취소', { k: 'w', cls: 'w100', at: act('close') })}</div><div class="grow">${B(draft()?.id ? '이 장소로 변경' : '이 장소 선택', { cls: 'w100', at: act('use'), off: !hand.name.trim() && !hand.where.trim() })}</div></div>`;
         return page ? `<section class="px16 pt4">${fields}</section><div class="mt18">${mapBox(w, h, `border-top:${bd};border-bottom:${bd}`)}</div><section class="px16 pt18">${foot}</section>` : `${fields}<div class="mt16">${mapBox(w, h, `border:${bd};border-radius:16px`)}</div><div class="mt16">${foot}</div>`;
-      }, acts: { use: () => { const item = handItem(); if (!item?.place) return; const { dull, ...row_ } = item; manual.close(); choose(row_); } }, inputs: { name: target => { hand.name = target.value; refresh(); }, where: target => { hand.where = target.value; refresh(); } } });
+      }, acts: { use: useManual }, inputs: { name: target => { hand.name = target.value; refresh(); }, where: target => { hand.where = target.value; refresh(); } } });
     lookAt(handItem()); manual.open();
     if (!manual.dialog.skForm) { manual.dialog.skForm = true; manual.dialog.addEventListener('click', keepForMap); }
   }

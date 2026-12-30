@@ -10,6 +10,9 @@ fs.copyFileSync(path.join(root, 'src/app/sync/model.js'), path.join(root, 'supab
 fs.copyFileSync(path.join(root, 'src/app/sync/settlement-model.js'), path.join(root, 'supabase/functions/_shared/settlement-model.js'));
 esbuild.buildSync({ stdin: { contents: 'export * from "yjs";', resolveDir: root }, bundle: true, minify: true, format: 'iife', globalName: 'TripLogY', outfile: path.join(root, 'vendor/yjs-13.6.32.min.js'), legalComments: 'eof' });
 fs.copyFileSync(path.join(root,'node_modules/yjs/LICENSE'),path.join(root,'vendor/yjs-LICENSE.txt'));
+// Shared map pins must also decode without a network connection.
+esbuild.buildSync({ entryPoints: [require.resolve('open-location-code')], bundle: true, minify: true, format: 'iife', globalName: 'TripLogOLC', outfile: path.join(root, 'vendor/open-location-code-1.0.3.min.js'), banner: { js: '/*! Open Location Code, Copyright 2014 Google Inc. Minified for TripLOG. See open-location-code-LICENSE.txt */' } });
+fs.copyFileSync(path.join(root, 'node_modules/open-location-code/LICENSE'), path.join(root, 'vendor/open-location-code-LICENSE.txt'));
 // Pin and ship the drag engine with the offline app shell, without a runtime CDN.
 esbuild.buildSync({ stdin: { contents: 'export {DragDropManager, PointerSensor, PointerActivationConstraints, Feedback, AutoScroller, Accessibility} from "@dnd-kit/dom"; export {Sortable} from "@dnd-kit/dom/sortable"; export {pointerIntersection} from "@dnd-kit/collision";', resolveDir: root }, bundle: true, minify: true, format: 'iife', globalName: 'TripLogDnd', outfile: path.join(root, 'vendor/dnd-kit-dom-0.5.1.min.js'), legalComments: 'eof' });
 const dragLicenses = ['@dnd-kit/dom', '@dnd-kit/abstract', '@dnd-kit/state', '@dnd-kit/geometry', '@dnd-kit/collision', '@preact/signals-core', 'tslib'].map(name => {

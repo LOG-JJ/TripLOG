@@ -160,7 +160,7 @@ function parseDestinationFromTripName(value) {
   return normalized.split(" ").filter(Boolean).slice(0, 2).join(" ");
 }
 
-function extractLatLngFromText(value) {
+function extractLatLngFromText(value, { allowCode = true } = {}) {
   const raw = String(value || "").trim();
   if (!raw) return null;
 
@@ -186,7 +186,9 @@ function extractLatLngFromText(value) {
   const pair = plain.replace(/(?:@|(?:ll|center|origin|saddr)=)\s*-?[\d.]+,\s*-?[\d.]+/gi, " ")
     .match(/(?:^|[^\d+-])([+-]?\d{1,3}\.\d{2,})\s*,\s*([+-]?\d{1,3}\.\d{2,})(?:[^\d.]|$)/);
   const coords = pair && normalizeCoordinatePair(pair[1], pair[2]);
-  return coords ? { ...coords, source: "coordinate-text", precision: "exact" } : null;
+  if (coords) return { ...coords, source: "coordinate-text", precision: "exact" };
+  const plus = allowCode && window.TripLog.shared?.plusCode?.read(raw);
+  return plus?.point ? { ...plus.point, label: plus.label, source: "coordinate-text", precision: "exact" } : null;
 }
 
 function decodeCoordinateText(value) {
@@ -206,11 +208,15 @@ function extractLabeledLatLng(text) {
 }
 
 function extractLatLngFromItineraryItem(item) {
-  return extractLatLngFromText([
-    item?.mapQuery,
-    item?.location,
-    item?.place,
-  ].filter(Boolean).join(" "));
+  const fields = [item?.mapQuery, item?.location, item?.place].filter(Boolean);
+  const direct = extractLatLngFromText(fields.join(" "), { allowCode: false });
+  if (direct) return direct;
+  // A short code's locality ends at the field boundary, before the stop name.
+  for (const field of fields) {
+    const plus = window.TripLog.shared?.plusCode?.read(field);
+    if (plus?.point) return { ...plus.point, source: "coordinate-text", precision: "exact" };
+  }
+  return null;
 }
 
 function getBestRouteCoordinates(item, { requireSignature = true } = {}) {

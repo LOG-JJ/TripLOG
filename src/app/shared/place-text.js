@@ -1,10 +1,11 @@
 (function (root, factory) {
   const data = typeof module === 'object' && module.exports ? require('../data/itinerary-art') : root.TripLog.data.itineraryArt;
   const art = typeof module === 'object' && module.exports ? require('./itinerary-art') : root.TripLog.shared.itineraryArt;
-  const api = factory(data, art);
+  const codes = typeof module === 'object' && module.exports ? require('./plus-code') : root.TripLog.shared.plusCode;
+  const api = factory(data, art, codes);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.TripLog?.register('shared.placeText', api);
-})(typeof window === 'undefined' ? globalThis : window, function (data, art) {
+})(typeof window === 'undefined' ? globalThis : window, function (data, art, codes) {
   'use strict';
   // Finds place names in text a traveler pastes: a list, a post, a map link.
   // Words that name a moment or a way of moving are not places.
@@ -26,6 +27,8 @@
       || (!/\/maps\/dir\//i.test(decoded) && decoded.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/))
       || decoded.match(/[?&](?:q|query)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/i)
       || (apple && decoded.match(/[?&]ll=(-?\d+\.\d+),\s*(-?\d+\.\d+)/i));
+    const plus = google && !coordinate && codes.read(url);
+    if (plus) return { kind: 'map', url, name: plus.label, ...plus.point, plus };
     let name = pick(/\/maps\/place\/([^/@?&]+)/i) || pick(/\/maps\/search\/([^/@?&]+)/i) || pick(/map\.naver\.com\/(?:p|v5)\/search\/([^/?#]+)/i) || pick(/\/link\/(?:map|to)\/([^,/?]+)/i) || pick(/[?&](?:query|q|address|daddr|destination)=([^&]+)/i);
     if (/^-?\d+\.\d+,\s*-?\d+/.test(name)) name = '';
     return { kind: 'map', url, name: clean(name.split(',')[0]), ...(coordinate ? { lat: Number(coordinate[1]), lon: Number(coordinate[2]) } : {}) };
@@ -67,6 +70,8 @@
     }
     const lines = source.replace(/(?:https?:\/\/|www\.|maps\.app\.goo\.gl\/|naver\.me\/)[^\s<>"'“”]+/gi, ' ').split(/\r?\n/).map(row => row.trim()).filter(Boolean), listed = lines.length > 1;
     lines.forEach((line, i) => {
+      const plus = codes.read(line);
+      if (plus) { push(plus.label, { ...plus.point }); return; }
       const parts = line.split(/\s*[,，、→]\s*/u).filter(Boolean), names = (parts.length > 1 ? parts : [line]).map(lineName), whole = parts.length > 1 ? names.filter(Boolean).length === parts.length : Boolean(names[0]) && !/\s(?:여행|코스|일정|산책|투어|후기|추천|정리)$/u.test(names[0]);
       if (whole && (listed || line.length < 40) && !(i === 0 && lines.length > 1 && parts.length === 1 && lines[1].length > 40)) names.forEach(name => push(name)); else inSentence(line).forEach(name => push(name));
     });
