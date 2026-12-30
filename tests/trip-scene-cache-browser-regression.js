@@ -43,6 +43,11 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     const ready = () => page.waitForFunction(() => document.documentElement.dataset.triplogInitialized === 'true' && document.documentElement.dataset.auth === 'signed-in' && Boolean(navigator.serviceWorker.controller));
     const cacheKeys = () => page.evaluate(async () => (await (await caches.open('triplog-destination-scenes-v1')).keys()).map(request => new URL(request.url).pathname));
+    // Storing a picture again takes its entry out for a moment, so compare once
+    // the writes have settled. A wrong set never becomes the expected one.
+    const cached = async (expected, label) => {
+      for (const until = Date.now() + 5000; ; await page.waitForTimeout(50)) try { assert.deepEqual(new Set(await cacheKeys()), new Set(expected), label); return; } catch (error) { if (Date.now() > until) throw error; }
+    };
     const imageReady = async suffix => {
       try { await page.waitForFunction(suffix => { const img = document.querySelector('.th-hero-scene img'); return img?.complete && img.naturalWidth > 0 && (img.currentSrc || img.getAttribute('src')).endsWith(suffix); }, suffix, { timeout: 10000 }); }
       catch (error) {
@@ -66,7 +71,7 @@ async function main() {
       return keys.length === 1 && new URL(keys[0].url).pathname === source;
     }, suncheonMobile);
     assert.deepEqual([...requested], [suncheonMobile], 'First load requests only the selected mobile illustration');
-    assert.deepEqual(await cacheKeys(), [suncheonMobile]);
+    await cached([suncheonMobile]);
     await context.setOffline(true);
     await page.reload(); await ready(); await imageReady(suncheonMobile);
     await page.setViewportSize({ width: 1440, height: 1000 }); await imageReady('/wetland.webp');
@@ -80,7 +85,7 @@ async function main() {
     await context.setOffline(false);
     await select('trip-header-suncheon'); await select('trip-header-osaka'); await imageReady('/jp-osaka-mobile.webp');
     await page.waitForFunction(async source => Boolean(await (await caches.open('triplog-destination-scenes-v1')).match(source)), osakaMobile);
-    assert.deepEqual(new Set(await cacheKeys()), new Set([suncheonMobile, suncheonDesktop, osakaMobile]));
+    await cached([suncheonMobile, suncheonDesktop, osakaMobile]);
     console.log('PASS scene cache: only selected mobile art loads, first-visible-source warming, offline mobile reload, uncached desktop/city fallback, online art-direction recovery');
     assert(incheonMobile.includes('/cities/v5/'), 'Domestic expansion uses immutable v5 artwork');
     requested.clear();

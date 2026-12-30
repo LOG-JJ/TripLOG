@@ -145,6 +145,12 @@
         grid.style.removeProperty('opacity'); grid.style.removeProperty('transform');
       };
       Promise.resolve(control).then(finishAnimation, finishAnimation);
+      // A switch stopped half way may never report its end, or write one more
+      // frame. Whatever happened, the list is fully visible shortly after.
+      setTimeout(() => {
+        if (viewAnimation === control) { control.stop(); finishAnimation(); }
+        if (!viewAnimation) { grid.style.removeProperty('opacity'); grid.style.removeProperty('transform'); }
+      }, 600);
     } catch (_) {
       grid.style.removeProperty('opacity'); grid.style.removeProperty('transform');
     }

@@ -4,6 +4,8 @@
   // the same camera as the map, so it also stands alone while there is no map.
   const K = window.TripLog.ui.kit, { C, ic } = K, { text } = window.TripLog.ui.markup;
   const glance = window.TripLog.features.glance, { model: G, routeModel: R, timetable: T, tray, board: { badge, COLORS }, map: Street } = glance;
+  // The real way when it is known, else a curve that only joins the places.
+  const wayOf = (row, leg, steps) => { const path = glance.distance.path(row, leg); return path ? R.along(path.points, steps) : R.arc(leg.from, leg.to, leg.bend, steps); };
   const n1 = value => Math.round(value * 10) / 10, mix = (color, k = .66) => `#${[1, 3, 5].map(i => Math.round(parseInt(color.slice(i, i + 2), 16) * (1 - k) + parseInt('FBFAF4'.slice(i - 1, i + 1), 16) * k).toString(16).padStart(2, '0')).join('')}`;
   const hm = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
 
@@ -192,7 +194,7 @@
 
     /* The day of each line sits on its longest visible stretch. */
     if (only === null) days.forEach(row => {
-      const z = big ? 34 : 28, options = row.legs.map(leg => R.arc(leg.from, leg.to, leg.bend, 40).filter(p => inside(toScreen(p), z / 2 + 6))).filter(points => points.length > 2);
+      const z = big ? 34 : 28, options = row.legs.map(leg => wayOf(row, leg, 40).filter(p => inside(toScreen(p), z / 2 + 6))).filter(points => points.length > 2);
       const length = points => { const a = toScreen(points[0]), b = toScreen(points.at(-1)); return Math.hypot(a[0] - b[0], a[1] - b[1]); };
       for (const points of options.sort((a, b) => length(b) - length(a))) {
         const middle = Math.floor(points.length / 2), order = points.map((_, i) => i).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
@@ -206,7 +208,7 @@
     const signs = [];
     days.forEach(row => row.legs.forEach(leg => {
       const from = visible(leg.from), to = visible(leg.to); if (from === to) return;
-      const out = from ? leg.to : leg.from, points = R.arc(leg.from, leg.to, leg.bend, 80).map(toScreen), run = from ? points : points.reverse(), rim = run.find(p => !inside(p)) || run.at(-1);
+      const out = from ? leg.to : leg.from, points = wayOf(row, leg, 160).map(toScreen), run = from ? points : points.reverse(), rim = run.find(p => !inside(p)) || run.at(-1);
       const known = signs.find(sign => R.distance(sign.out, out) < 12);
       if (known) known.rims.push(rim); else signs.push({ out, rims: [rim], day: row.day });
     }));
@@ -222,7 +224,7 @@
     });
 
     if (only !== null && !still) days.forEach(row => {
-      const next = row.legs.find(leg => !leg.done && leg.to.mark), minutes = next && G.legMinutes(next.to.mark.item), points = next && minutes ? R.arc(next.from, next.to, next.bend, 20) : []; if (!points.length || !row.marks.some(mark => mark.here)) return;
+      const next = row.legs.find(leg => !leg.done && leg.to.mark), minutes = next && G.legMinutes(next.to.mark.item), points = next && minutes ? wayOf(row, next, 20) : []; if (!points.length || !row.marks.some(mark => mark.here)) return;
       const legs = G.legsTo(next.to.mark.item), icon = { walk: 'walk', car: 'car', bus: 'bus', flight: 'plane' }[legs.reduce((a, b) => b.duration > a.duration ? b : a).trans] || 'train', cw = 68 + (minutes > 99 ? 8 : 0), [x, y] = toScreen(points[10]);
       for (const [dx, dy] of [[34, 26], [-34, 26], [34, -26], [-34, -26], [48, 0], [-48, 0]]) if (free(box(x + dx, y + dy, cw, 30, 0))) { put(points[10], at(cw, 30, `<span class="row ctr g4 w100 bg-yellow b nw disp" style="height:100%;border-radius:15px;font-size:16px;box-shadow:0 2.5px 0 ${C.ink}">${ic(icon, 18, 'white')}${minutes}분</span>`, 7), dx, dy); break; }
     });
@@ -252,9 +254,15 @@
   const pins = (rows, toScreen) => rows.map((row, i) => { const [x, y] = pin(row, toScreen); return `<div class="abs${row.edge ? ' gl-edge' : ''}" data-pin="${i}" style="left:0;top:0;width:${row.w}px;height:${row.h}px;z-index:${row.z};transform:translate(${n1(x)}px,${n1(y)}px)">${row.html}</div>`; }).join('');
 
   const lineRows = (route, { only = null, hot = null } = {}) => route.days.filter(row => only === null || row.index === only).sort((a, b) => (a.index === hot) - (b.index === hot))
-    .flatMap(row => row.legs.map(leg => ({ color: hot === null || hot === row.index ? row.color : mix(row.color), next: only !== null && !leg.done ? 1 : 0, points: R.arc(leg.from, leg.to, leg.bend) })));
-  const features = rows => ({ type: 'FeatureCollection', features: rows.map(row => ({ type: 'Feature', properties: { color: row.color, next: row.next }, geometry: { type: 'LineString', coordinates: row.points.map(p => [+p.lon.toFixed(6), +p.lat.toFixed(6)]) } })) });
-  const strokes = (rows, toScreen, width) => rows.map(row => { const d = `M${row.points.map(p => toScreen(p).map(n1).join(' ')).join('L')}`, dots = row.next ? ` stroke-dasharray=".1 ${n1(width * 1.9)}"` : ''; return `<path d="${d}" stroke="#fff" stroke-width="${width + 3.5}"/><path d="${d}" stroke="${row.color}" stroke-width="${width}"${dots}/>`; }).join('');
+    .flatMap(row => row.legs.map(leg => { const path = glance.distance.path(row, leg); return { color: hot === null || hot === row.index ? row.color : mix(row.color), next: only !== null && !leg.done ? 1 : 0, shift: path?.ride ? 1 : 0, points: path?.points || R.arc(leg.from, leg.to, leg.bend) }; }));
+  const features = rows => ({ type: 'FeatureCollection', features: rows.map(row => ({ type: 'Feature', properties: { color: row.color, next: row.next, shift: row.shift }, geometry: { type: 'LineString', coordinates: row.points.map(p => [+p.lon.toFixed(6), +p.lat.toFixed(6)]) } })) });
+  // Trains run on their own side, so the way out and the way back both show.
+  function beside(points, by) {
+    if (!by) return points;
+    const list = points.filter((p, i) => !i || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > .5);
+    return list.length < 2 ? points : list.map(([x, y], i) => { const a = list[Math.max(0, i - 1)], b = list[Math.min(list.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], size = Math.hypot(dx, dy) || 1; return [x - dy / size * by, y + dx / size * by]; });
+  }
+  const strokes = (rows, toScreen, width) => rows.map(row => { const d = `M${beside(row.points.map(toScreen), row.shift * width * .5).map(p => p.map(n1).join(' ')).join('L')}`, dots = row.next ? ` stroke-dasharray=".1 ${n1(width * 1.9)}"` : ''; return `<path d="${d}" stroke="#fff" stroke-width="${width + 3.5}"/><path d="${d}" stroke="${row.color}" stroke-width="${width}"${dots}/>`; }).join('');
   // The land of a map that is not here: calm paper with a faint grid.
   const paper = (w, h, rows, toScreen, width, land = '#FBFAF4', grid = true) => `<svg class="tk-svg abs t0 l0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="${w}" height="${h}" fill="${land}"/>${grid ? `<path d="${Array.from({ length: Math.ceil(w / 56) }, (_, i) => `M${28 + i * 56} 0V${h}`).join('')}${Array.from({ length: Math.ceil(h / 56) }, (_, i) => `M0 ${28 + i * 56}H${w}`).join('')}" stroke="#EDEBE0" stroke-width="1.5"/>` : ''}${strokes(rows, toScreen, width)}</svg>`;
 
@@ -349,10 +357,11 @@
   }
 
   /* ---- The page around the map ---- */
-  function dayCard(row, view, { on = false } = {}) {
+  function dayCard(row, view, { on = false, route = null } = {}) {
     const { day, marks, color } = row, far = marks.length > 5, here = marks.findIndex(mark => mark.here), gone = (mark, i) => view.phase === 'after' || day.past || here >= 0 && i < here || mark.done && !mark.here, z = 46;
     const chain = marks.map((mark, i) => { const done = gone(mark, i) && view.phase !== 'after', solid = view.phase === 'after' || done || mark.here; return `<span class="col rel ${far ? 'no' : 'grow'}" style="${far ? 'width:64px;' : ''}align-items:center">${i ? `<span class="abs" style="right:50%;top:${z / 2 - 2}px;width:100%;border-top:4px ${solid ? 'solid' : 'dotted'} ${color}"></span>` : ''}<span class="row ctr bg-white rel no" style="z-index:1;width:${z}px;height:${z}px;border-radius:50%;border:${mark.here ? 3 : 1.5}px solid ${mark.here ? color : C.ink}"><span class="row ctr hid w100" style="height:100%;border-radius:50%;${done ? 'opacity:.5' : ''}">${T.picture(mark.art, 42)}</span>${mark.booking && !done ? `<span class="abs row ctr bg-white b" style="right:-7px;top:-6px;width:21px;height:21px;border-radius:7px">${ic('ticket', 15, 'yellow')}</span>` : ''}</span><span class="cut w7 tc ${done ? 'c-sub' : ''}" style="max-width:calc(100% - 2px);font-size:12.5px;line-height:16px;margin-top:5px;letter-spacing:-.3px">${text(G.brief(mark.name))}</span>${mark.here ? '<span class="disp bg-yellow b" style="font-size:12px;line-height:14px;border-radius:8px;padding:0 7px">Now</span>' : `<span class="num c-sub" style="font-size:12.5px;line-height:16px">${G.short(mark.time) || '–'}</span>`}</span>`; }).join('');
-    return `<article class="b ${on ? 'bg-yellowL' : 'bg-white'} gl-route-card" data-gl="route" data-date="${day.date}" style="border-radius:16px;box-shadow:0 3px 0 ${C.ink};padding:10px 9px 0"><button type="button" class="btn w100 row btw" data-gl="route" data-date="${day.date}" aria-pressed="${on}" aria-label="${day.month}월 ${day.day}일 ${day.weekday}요일 동선, ${marks.length}곳, 이동 ${tray.spoken(day.move)}" style="padding:0 4px"><span class="row g8">${badge(day, 32, 16)}<span class="disp" style="font-size:20px;line-height:24px">${day.month}.${day.day}</span></span><span class="row g4 disp" style="font-size:18px;line-height:22px">${ic('train', 19, 'sky')}${hm(day.move)}</span></button><div class="row top ${far ? 'gl-swipe-x' : ''}"${far ? ` tabindex="0" role="group" aria-label="${day.weekday}요일 들르는 곳"` : ''} style="margin:0 -2px;padding:9px 2px 10px">${chain || `<span class="c-sub f14 w7 tc w100" style="line-height:80px">${text(day.title)}</span>`}</div></article>`;
+    const gone_ = glance.distancePage.day(view, row.index, route);
+    return `<article class="b ${on ? 'bg-yellowL' : 'bg-white'} gl-route-card" data-gl="route" data-date="${day.date}" style="border-radius:16px;box-shadow:0 3px 0 ${C.ink};padding:10px 9px 0"><button type="button" class="btn w100 row btw" data-gl="route" data-date="${day.date}" aria-pressed="${on}" aria-label="${day.month}월 ${day.day}일 ${day.weekday}요일 동선, ${marks.length}곳, 이동 ${tray.spoken(day.move)}${gone_ ? `, ${glance.distancePage.digits(gone_.km)}km` : ''}" style="padding:0 4px"><span class="row g8">${badge(day, 32, 16)}<span class="disp" style="font-size:20px;line-height:24px">${day.month}.${day.day}</span></span>${gone_ ? glance.distancePage.mini(gone_.km) : ''}<span class="row g4 disp" style="font-size:18px;line-height:22px">${ic('train', 19, 'sky')}${hm(day.move)}</span></button><div class="row top ${far ? 'gl-swipe-x' : ''}"${far ? ` tabindex="0" role="group" aria-label="${day.weekday}요일 들르는 곳"` : ''} style="margin:0 -2px;padding:9px 2px 10px">${chain || `<span class="c-sub f14 w7 tc w100" style="line-height:80px">${text(day.title)}</span>`}</div></article>`;
   }
   const slot = (h, body = '') => `<div class="gl-map" data-gl-map style="${h ? `height:${h}px` : ''}">${body}</div>`;
   // Nothing to put on a map yet, but the order of places is still useful.
@@ -371,16 +380,16 @@
     return `<div class="row btw"><h2 class="gl-h">${day.month}.${day.day} ${day.weekday}</h2>${tray.hours(day.move, 25)}</div>${body ? `<div class="b bg-white mt8" style="border-radius:16px;box-shadow:0 3px 0 ${C.ink};padding:12px 12px 12px 10px">${body}${lodge}</div>` : `<div class="mt12">${glance.workspace.canEdit() ? `<button type="button" class="btn row ctr g10 w100 bg-white" data-gl="add" data-date="${day.date}" style="height:54px;border:2px dashed ${C.edge};border-radius:15px">${ic('plus', 19)}<span class="w7">일정 추가</span></button>` : '<p class="c-sub">빈 날</p>'}</div>`}${link ? `<div class="mt16">${glance.workspace.button(`${clip(next.name, 12)} 길찾기`, { icon: 'nav', href: link })}</div>` : ''}`;
   }
   function page(view, layout, ui) {
-    const route = routesOf(view), only = view.dates.indexOf(ui.route), day = only < 0 ? null : route.days[only], today = view.days.findIndex(row => row.today), drawn = day ? day.stops.length : route.points.length;
+    const route = routesOf(view), only = view.dates.indexOf(ui.route), day = only < 0 ? null : route.days[only], today = view.days.findIndex(row => row.today), drawn = day ? day.stops.length : route.points.length, total = width => glance.distancePage.total(view, width, route);
     if (layout.desk) {
-      const h = Math.max(560, innerHeight - 86), cards = day ? `<div class="gl-aside-back"><button type="button" class="btn gl-main is-white" data-gl="route" data-date="">${ic('left', 20)}<span>전체 동선</span></button></div><div class="mt16">${daySection(day, view)}</div>` : `<div class="col" style="gap:16px">${route.days.map(row => dayCard(row, view, { on: row.index === today })).join('')}</div>`;
+      const h = Math.max(560, innerHeight - 86), cards = day ? `<div class="gl-aside-back"><button type="button" class="btn gl-main is-white" data-gl="route" data-date="">${ic('left', 20)}<span>전체 동선</span></button></div><div class="mt16">${daySection(day, view)}</div>` : ui.dist ? glance.distancePage.aside(view, layout, ui) : `<div class="col" style="gap:16px">${total(layout.usable)}${route.days.map(row => dayCard(row, view, { on: row.index === today, route })).join('')}</div>`;
       return `<div class="gl-split is-route"><section class="no" style="width:${layout.table}px" aria-label="동선 지도">${drawn ? slot(0) : none(route, h)}</section><aside class="gl-aside">${cards}</aside></div>`;
     }
     const at = ui.hot ?? (today < 0 ? 0 : today), h = day ? (layout.tablet ? 520 : 440) : layout.tablet ? 480 : 376;
     const map = `<div class="gl-frame">${drawn ? slot(h) : none(route, 220)}</div>`;
     if (day) return `${tabs(view, day.day.date, route)}${map}<section class="px16 pt16">${daySection(day, view)}</section>`;
-    if (layout.tablet) return `${tabs(view, '', route)}${map}<div class="gl-cols g12 px16 pt16">${route.days.map(row => dayCard(row, view, { on: row.index === today })).join('')}</div>`;
-    return `${tabs(view, '', route)}${map}<div class="gl-cards" data-gl-cards data-at="${at}">${route.days.map(row => dayCard(row, view)).join('')}</div>${view.days.length > 1 ? `<div class="row ctr g6 gl-dots" style="height:18px" aria-hidden="true">${route.days.map((row, i) => `<span data-color="${row.color}" style="width:${i === at ? 20 : 7}px;height:7px;border-radius:4px;background:${i === at ? row.color : '#C9D0DC'}"></span>`).join('')}</div>` : ''}`;
+    if (layout.tablet) return `${tabs(view, '', route)}${map}<div class="px16 pt16">${total(layout.width - 32)}</div><div class="gl-cols g12 px16 pt16">${route.days.map(row => dayCard(row, view, { on: row.index === today, route })).join('')}</div>`;
+    return `${tabs(view, '', route)}${map}<div class="px16 pt16">${total(layout.width - 32)}</div><div class="gl-cards" data-gl-cards data-at="${at}">${route.days.map(row => dayCard(row, view, { route })).join('')}</div>${view.days.length > 1 ? `<div class="row ctr g6 gl-dots" style="height:18px" aria-hidden="true">${route.days.map((row, i) => `<span data-color="${row.color}" style="width:${i === at ? 20 : 7}px;height:7px;border-radius:4px;background:${i === at ? row.color : '#C9D0DC'}"></span>`).join('')}</div>` : ''}`;
   }
   // The middle card and the bright line on the map always show the same day.
   function mountMap(root, view, ui) {

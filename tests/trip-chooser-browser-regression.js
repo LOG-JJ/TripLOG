@@ -24,7 +24,7 @@ const fixtures = [
 
 async function main() {
   fs.mkdirSync(output,{recursive:true});
-  const server=createServer({pagesRedirects:true});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const server=createServer({pagesRedirects:true,remember:true});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin=process.env.TRIPLOG_TEST_URL || `http://127.0.0.1:${server.address().port}`;
   const browser=await launchBrowser();
   try {

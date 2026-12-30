@@ -136,7 +136,7 @@ triplog trip restore --trip TRIP_ID
 
 | 영역 | 명령 | 주요 입력 |
 | --- | --- | --- |
-| 일정 | `itinerary list/show/add/update/remove/move/complete/lock` | `--date`, `--time`, `--end-time`, `--place`, `--location`, `--theme`, `--theme-subtype`, `--memo`, `--trans`, `--duration`, `--cost`, `--sync-expense true` |
+| 일정 | `itinerary list/show/add/update/remove/move/complete/lock/distance` | `--date`, `--time`, `--end-time`, `--place`, `--location`, `--theme`, `--theme-subtype`, `--memo`, `--trans`, `--duration`, `--cost`, `--sync-expense true` |
 | 지출 | `expense list/show/add/update/remove/summary` | `--date`, `--category`, `--description`, `--amount`, `--payer`, `--payment-method card\|cash\|transfer` |
 | 준비물 | `packing list/show/add/update/remove/move/check` | `--name`, `--checked true\|false`, `--file`의 `owner`(맡은 사람) `buy`(살 것) `note` |
 | 동행인 | `companion list/show/add/update/remove` | `--name`, `--individual-spent` |
@@ -179,6 +179,22 @@ Get-Content -Raw expense-input.json | triplog expense add --trip TRIP_ID --file 
 ```
 
 `--file`의 JSON은 수정할 필드만 담습니다. `id`, 서버 권한, 생성 시각, 내부 연결 ID는 직접 수정하지 않습니다. 잘못된 옵션, 지원하지 않는 필드, 잘못된 날짜·금액은 저장 전에 거부합니다.
+
+## 이동 거리
+
+```powershell
+triplog itinerary distance --trip TRIP_ID
+triplog itinerary distance --trip TRIP_ID --date 2026-10-22 --json
+```
+
+일정을 순서대로 이어 날짜별·전체 이동 거리를 도보·교통·비행으로 나눠 계산합니다. 여행 데이터는 바꾸지 않습니다. 하루의 마지막 장소에서 다음 날 첫 장소까지는 앞 날짜에 넣고 `overnight`로 표시합니다.
+
+- 이동수단은 일정에 적힌 값을 따릅니다. 적혀 있지 않으면 직선 1.5km 미만은 도보, 700km 초과는 비행, 나머지는 대중교통으로 보고 `assumed`로 표시합니다.
+- 도보·차량은 OSRM 경로, 대중교통은 Transitous 시간표의 가장 빠른 경로입니다(`source: foot|road|timetable`). 실제로 탄 노선과 다를 수 있습니다. 지난 날짜나 먼 날짜는 가까운 같은 요일의 시간표로 찾습니다.
+- 대중교통 자료가 없는 지역은 도로 거리로, 도로도 없으면 직선거리의 1.3배로 추정합니다. 비행은 두 장소의 직선거리입니다. 모두 `estimated`이며 합계는 `estimatedKm`입니다.
+- 좌표가 없는 장소는 같은 이름의 일정, 공개 지도 순서로 찾습니다. 대략적인 위치를 쓴 구간은 `approximate`, 찾지 못한 장소는 `missing`에 남기고 건너뜁니다.
+
+`TRIPLOG_ROUTE_URL`, `TRIPLOG_TRANSIT_URL`로 경로 서버를 바꿀 수 있고, `TRIPLOG_TRANSIT_CONTACT`에 이메일이나 https 주소를 넣으면 Transitous 요청에 연락처를 함께 보냅니다.
 
 ## 정산과 내보내기
 
@@ -274,7 +290,7 @@ triplog dev build
 triplog dev artifacts
 ```
 
-`dev serve`는 로컬 미리보기이며 Ctrl+C로 종료합니다. 테스트·빌드는 `package.json`의 기존 명령을 실행하고 종료 코드를 전달합니다. Edge Function 검사는 Deno가 필요합니다. 테스트 출력은 `scripts/helpers/artifact-output.js`와 `TRIPLOG_ARTIFACT_RUN`을 사용합니다.
+`dev serve`는 로컬 미리보기이며 Ctrl+C로 종료합니다. 테스트·빌드는 `package.json`의 기존 명령을 실행하고 종료 코드를 전달합니다. Edge Function 검사는 Deno가 필요합니다. 테스트 출력은 `scripts/helpers/artifact-output.js`와 `TRIPLOG_ARTIFACT_RUN`을 사용합니다. `all`과 `browser`는 검사를 여러 개씩 동시에 실행합니다([개발 구조](development.md#검증-실행기)).
 
 `dev test --suite <이름>`은 `package.json`의 `test:<이름>` 스크립트를 실행합니다. `all`은 `npm test`에 연결되며 스위트를 생략했을 때의 기본값입니다. 브라우저 전체 검사와 Edge Function 검사는 각각 `browser`, `edge`로 실행합니다. `--dry-run --json`을 붙이면 실행할 명령을 미리 확인할 수 있습니다.
 
@@ -286,8 +302,8 @@ triplog dev deploy run --files cli/index.js --files README.md --message "Add Tri
 triplog dev deploy status
 ```
 
-배포는 `origin = LOG-JJ/TripLOG`, `main` 브랜치를 확인한 뒤 Git 커밋·푸시로 연결된 자동 배포를 시작합니다. 파일은 `--files`를 반복해 명시합니다. 선택하지 않은 변경, 관련 없는 staged 파일, 기존 미푸시 커밋이 있으면 먼저 정리하도록 중단합니다. 원격은 fetch 후 fast-forward로 반영하며 분기된 이력을 자동 재작성하지 않습니다.
+배포는 `origin = LOG-JJ/TripLOG`, `main` 브랜치를 확인한 뒤 Git 커밋·푸시로 연결된 자동 배포를 시작합니다. 파일은 `--files`를 반복해 명시합니다. 선택하지 않은 변경(커밋하지 않은 새 `artifacts/design`·`artifacts/qa` 자료는 제외), 관련 없는 staged 파일, 기존 미푸시 커밋이 있으면 먼저 정리하도록 중단합니다. 원격은 fetch 후 fast-forward로 반영하며 분기된 이력을 자동 재작성하지 않습니다.
 
-전체 단위·CLI 검사, 브라우저 검사, 서버 파일 변경 시 Edge 검사를 통과한 뒤 빌드합니다. 빌드가 만든 `Travel.html`, `sw.js`, 공용 모델 등도 포함합니다. 작업 중 새로 생긴 범위 밖 변경은 자동 커밋하지 않습니다. push 성공과 자동 배포 완료를 분리하며 운영 HTML과 서비스 워커의 빌드 지문이 커밋의 지문과 맞아야 `automaticDeployment: verified`로 표시합니다. 배포가 진행 중이거나 확인할 수 없으면 `unverified`입니다.
+전체 단위·CLI 검사, 브라우저 검사, 서버 파일 변경 시 Edge 검사를 통과한 뒤 빌드합니다. 한 묶음이 실패해도 나머지 묶음을 끝까지 실행해 실패를 한 번에 보여 주고, 하나라도 통과하지 못하면 커밋하지 않습니다. 실패를 고친 파일이 없고 입력이 같으면 같은 명령을 다시 실행했을 때 통과한 검사는 건너뜁니다. 파일이 바뀌면 처음부터 다시 검사합니다. 결과의 `seconds`에 단계별 시간이 있고, 푸시한 뒤에는 최대 5분 동안 운영 지문을 다시 확인합니다. 빌드가 만든 `Travel.html`, `sw.js`, 공용 모델 등도 포함합니다. 작업 중 새로 생긴 범위 밖 변경은 자동 커밋하지 않습니다. push 성공과 자동 배포 완료를 분리하며 운영 HTML과 서비스 워커의 빌드 지문이 커밋의 지문과 맞아야 `automaticDeployment: verified`로 표시합니다. 배포가 진행 중이거나 확인할 수 없으면 `unverified`입니다.
 
 이 명령은 Supabase DB 마이그레이션이나 Edge Function 자체를 배포하지 않습니다. 해당 운영 반영은 별도 작업으로 수행합니다.

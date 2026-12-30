@@ -26,7 +26,7 @@ const commands = {
   ui: [],
   auth: ['login', 'status', 'logout'], config: ['show', 'set'],
   trip: ['list', 'show', 'create', 'update', 'archive', 'restore', 'privacy', 'transfer', 'leave'],
-  itinerary: ['list', 'show', 'add', 'update', 'remove', 'move', 'complete', 'lock'],
+  itinerary: ['list', 'show', 'add', 'update', 'remove', 'move', 'complete', 'lock', 'distance'],
   expense: ['list', 'show', 'add', 'update', 'remove', 'summary'],
   packing: ['list', 'show', 'add', 'update', 'remove', 'move', 'check'],
   companion: ['list', 'show', 'add', 'update', 'remove'],
@@ -55,7 +55,7 @@ function validateOptions(group, action, subaction, options) {
     if (write) add('dryRun out overwrite inPlace');
     if (['show', 'update', 'remove', 'move', 'check', 'complete', 'lock', 'link', 'revoke', 'retry', 'restore', 'upload', 'download'].includes(action)) add('id');
     if (action === 'list') add('query');
-    if (['itinerary', 'expense', 'reservation'].includes(group) && action === 'list' || group === 'expense' && action === 'summary') add('date');
+    if (['itinerary', 'expense', 'reservation'].includes(group) && action === 'list' || group === 'expense' && action === 'summary' || action === 'distance') add('date');
     if (action === 'move') add('target placement');
     if (['check', 'complete', 'lock'].includes(action)) add('checked unchecked');
     if (group === 'trip') {
@@ -105,6 +105,7 @@ function help(group) {
     '  --overwrite                    명시한 출력 파일 덮어쓰기',
     '', '기본 입력: --name --start --end --country --country-code --city --mode',
     '일정: --date --time --end-time --place --memo --trans --duration --cost --sync-expense true|false',
+    '이동 거리: itinerary distance --trip <ID> [--date <날짜>] (공개 지도·경로 서버 사용)',
     '지출: --date --category --description --amount --currency --foreign-amount --exchange-rate --exchange-base --payer',
     '기타: --checked true|false --target <ID> --placement before|after --text <내용>',
     '리포트: --format json|csv|html|pdf|ics --type full|expense|itinerary --out <파일>',

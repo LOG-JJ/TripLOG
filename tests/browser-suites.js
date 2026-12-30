@@ -33,4 +33,5 @@ module.exports = [
   'place-lookup-browser-regression.js',
   'itinerary-route-browser-regression.js',
   'itinerary-summary-browser-regression.js',
+  'trip-distance-browser-regression.js',
 ];

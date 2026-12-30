@@ -18,7 +18,8 @@ async function main() {
       const swipe = async () => { if (mobile) { await touch('touchStart', [{ x: width / 2, y: 520 }]); for (let i = 1; i <= 7; i++) { await touch('touchMove', [{ x: width / 2, y: 520 - i * 35 }]); await frame(); } await touch('touchEnd'); } else { await page.mouse.move(width / 2, 500); await page.mouse.wheel(0, 300); } await page.waitForTimeout(120); };
       const locked = async label => { assert(await page.locator('dialog[open]').count(), label); await page.waitForTimeout(400); const y = await page.evaluate(() => scrollY); await swipe(); assert.equal(await page.evaluate(() => scrollY), y, `${label}: the page behind stays still`); };
       const scrolls = async label => {
-        await frame(); assert.equal(await page.locator('dialog[open]').count(), 0, label); await page.evaluate(() => scrollTo(0, 0)); const room = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight); if (room < 2) return;
+        /* The browser reports a close up to a quarter of a second later; a swipe already under way would be cut short. */
+        await page.waitForTimeout(350); await frame(); assert.equal(await page.locator('dialog[open]').count(), 0, label); await page.evaluate(() => scrollTo(0, 0)); const room = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight); if (room < 2) return;
         await swipe(); assert(await page.evaluate(() => scrollY) >= Math.min(30, room) - 1, `${label}: the page scrolls again`); await page.evaluate(() => scrollTo(0, 0));
       };
       const editor = page.locator('#itineraryEditor'), confirm = page.locator('#rdConfirm'), gone = node => node.waitFor({ state: 'hidden' }), edit = async () => { await page.evaluate(() => startItineraryEdit(state.itineraryItems[0])); await editor.waitFor(); };

@@ -19,7 +19,7 @@
   }
   const blank = { type: 'FeatureCollection', features: [] };
   function style({ width = 4.5, land = '', hide = [], lines = blank } = {}) {
-    const next = JSON.parse(JSON.stringify(MAP.style)), dotted = { 'line-dasharray': [.1, 1.9] }, layer = (id, rest, paint) => ({ id, type: 'line', source: 'trip', layout: LINE, filter: ['==', ['get', 'next'], rest], paint });
+    const next = JSON.parse(JSON.stringify(MAP.style)), dotted = { 'line-dasharray': [.1, 1.9] }, layer = (id, rest, paint) => ({ id, type: 'line', source: 'trip', layout: LINE, filter: ['==', ['get', 'next'], rest], paint: { ...paint, 'line-offset': ['*', ['coalesce', ['get', 'shift'], 0], width * .5] } });
     next.layers = next.layers.filter(row => !hide.includes(row.id));
     if (land) next.layers[0].paint['background-color'] = land;
     next.sources.trip = { type: 'geojson', data: lines, tolerance: 0, buffer: 512 };

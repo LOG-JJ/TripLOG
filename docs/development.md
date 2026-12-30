@@ -10,6 +10,7 @@
 | 기본·기능별 스타일 | `src/styles/`. `base.css`가 기본 스타일을 담당합니다. |
 | 브라우저·설치 아이콘 | `icons/` |
 | 화면·상호작용 | `src/app/features/<기능>/`. 해당 workspace가 화면을 소유합니다. |
+| 이동 거리 | `src/app/services/maps/distance-model.js`·`distance-routes.js`(앱·CLI 공용 계산과 경로 서버 요청), `src/app/features/glance/distance.js`(기기 저장·진행), `distance-page.js`(화면). |
 | 일정 요약·말판 | `src/app/features/glance/`. `model.js`(시간표 자료), `moves.js`(옮기기·날짜 바꾸기·취소), `route-model.js`(동선)는 화면 없이 검사합니다. 저장은 `workspace.js`의 `commit`이 기존 `saveAndRender`로 처리합니다. |
 | 공통 UI·포맷·계산 | `src/app/ui/`, `src/app/shared/`. 화면 파일에서 공통 규칙을 복제하지 않습니다. |
 | 브라우저·CLI 공통 변경 | `src/app/domain/commands.js`. 저장은 각 adapter/controller가 담당합니다. |
@@ -18,7 +19,7 @@
 | 터미널 입력·화면 | `cli/tui/`. 도메인 쓰기는 adapter를 통합니다. |
 | Cloudflare Pages Function | `functions/api/`. 장소 위치 찾기와 지도 짧은 링크 풀기입니다. 정적 파일과 별도로 푸시할 때 함께 배포되며 `dist/`에는 들어가지 않습니다. 로컬 미리보기에는 없어 브라우저가 공개 지도 서버에 직접 묻습니다. |
 | DB·Edge Function | `supabase/migrations/`, `supabase/functions/`. 이전 마이그레이션 이력은 보존합니다. |
-| 회귀 검사 | `tests/*-regression.js`. 브라우저 검사는 `tests/browser-suites.js`에 등록합니다. |
+| 회귀 검사 | `tests/*-regression.js`. 화면을 여는 검사는 `tests/browser-suites.js`, 나머지는 `tests/unit-suites.js`에 등록합니다. 등록하지 않으면 소스 검사가 실패합니다. |
 | 합성 입력·격리 도구 | `tests/fixtures/`, `tests/helpers/`. 운영 세션과 여행을 사용하지 않습니다. |
 | 빌드·미리보기·저장소 검사 | `scripts/`. 공통 도구는 `scripts/helpers/`에 둡니다. |
 | Windows 더블클릭 실행 | `scripts/windows/`. 로컬 미리보기와 터미널 실행 파일을 둡니다. |
@@ -42,6 +43,16 @@
 | Edge 요청 처리 | `node bin/triplog.js dev test --suite edge --json` (CI와 같은 Deno 필요) |
 | 공통 계약·저장소 재구성 | `node bin/triplog.js dev test --suite all --json`으로 `npm test`를 실행한 뒤 `browser` 스위트를 별도로 실행합니다. 서버 요청 처리도 바뀌면 `edge`를 추가합니다. |
 | 빌드·실행 자산 | `node bin/triplog.js dev build --json`. 생성된 `Travel.html`·`sw.js`·공용 모델도 검토합니다. |
+
+### 검증 실행기
+
+`npm test`와 `npm run test:browser`는 `tests/run-regressions.js`로 여러 검사를 동시에 실행합니다. 동시 실행 수는 CPU와 남은 메모리로 정하며(최대 6), `TRIPLOG_TEST_JOBS`나 `--jobs`로 바꿀 수 있습니다. 1이면 하나씩 실행합니다.
+
+- 한 검사가 실패해도 나머지를 끝까지 실행합니다. 결과·시간·시도별 로그는 `artifacts/tmp/<실행 묶음>/regression/`에 남습니다.
+- 브라우저가 열리지 않는 등 실행 환경 오류만 한 번 다시 시도하고 첫 실패를 기록에 남깁니다. 값 불일치와 화면 시간 초과는 다시 시도하지 않습니다.
+- 도시 삽화 검사는 모든 도시와 너비를 여섯 묶음으로 나눕니다. GitHub 검사는 `--shard 1/4`처럼 네 대로 나눕니다.
+- 일부만 실행: `node tests/run-regressions.js browser --only itinerary,trip-distance`. 이 결과는 전체 검사 통과로 쓰지 않습니다.
+- 검사는 고정 포트, 공유 파일, 다른 검사의 결과에 의존하지 않아야 합니다.
 
 ```powershell
 $env:TRIPLOG_ARTIFACT_RUN = '20261104-topic'

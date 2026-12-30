@@ -142,6 +142,9 @@ body.rd-app:has(#itineraryPage:not([hidden]) > #itinerarySummaryView:not([hidden
 body.rd-app:has(#itineraryPage:not([hidden]) > #itinerarySummaryView:not([hidden]) > #glPanel > .gl-dock) .tl-bottom-nav { display: none; }
 body.rd-app:has(#itineraryPage:not([hidden]) > #itinerarySummaryView:not([hidden]) > .gl-back) :is(.rd-header, .tl-bottom-nav) { display: none; }
 
+/* Distances have their own title bar; the menu below stays. */
+body.rd-app:has(#itineraryPage:not([hidden]) > #itinerarySummaryView:not([hidden]) > .gl-dist) .rd-header { display: none; }
+
 /* Game board */
 .gl .gl-board { overflow: hidden; }
 .gl .gl-tile { touch-action: manipulation; }

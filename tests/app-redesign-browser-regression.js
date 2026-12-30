@@ -31,21 +31,24 @@ async function main() {
   }).then(found => assert.deepEqual(found, [], `${label} stays inside the page`));
   try {
     // Layout: every breakpoint, long names, empty and not yet started trips.
-    await Promise.all([
+    // A few pages at a time: seventeen at once starve each other.
+    const cases = [
       ...[[320, 700], [390, 844], [767, 900], [768, 900], [899, 900], [900, 900], [1199, 900], [1200, 900], [1440, 900], [1440, 600]].map(size => [servers[0], 'tokyo', ...size]),
       [servers[0], 'long', 320, 700], [servers[0], 'long', 1440, 900], [servers[0], 'empty', 390, 844], [servers[0], 'jeju', 320, 700],
       [servers[1], 'tokyo', 390, 844], [servers[1], 'long', 320, 700], [servers[1], 'empty', 1440, 900],
-    ].map(async ([server, trip, width, height]) => {
+    ], look = async ([server, trip, width, height]) => {
       const page = await open(server, trip, width, height), label = `${trip} ${width}x${height}`;
       await fits(page, label);
       const wide = width >= 1200 && height >= 640;
+      await page.locator('.app-shell > .rd-nav').waitFor(); await page.locator('.th-hero-scene').waitFor();
       const nav = await page.locator('.app-shell > .rd-nav').boundingBox();
       assert.equal(nav.height > nav.width, wide, `${label}: ${wide ? 'side' : 'bottom'} navigation`);
       assert.equal(await page.locator('[data-rd-action="quick-add"]').filter({ visible: true }).count(), 1, `${label}: one quick add entry`);
       const hero = await page.locator('.th-trip-hero').boundingBox(), scene = await page.locator('.th-hero-scene').boundingBox();
       assert(scene.x + scene.width / 2 > hero.x + hero.width / 2, `${label}: destination art stays on the right`);
       await page.context().close();
-    }));
+    };
+    await Promise.all(Array.from({ length: 4 }, async () => { while (cases.length) await look(cases.shift()); }));
     console.log('PASS overview layout: 320 to 1440px and every breakpoint, long name, empty, domestic and upcoming trips without overflow.');
 
     // Quick add: validation, foreign amounts, undo and keyboard focus.

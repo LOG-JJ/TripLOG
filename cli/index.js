@@ -16,6 +16,7 @@ const { report } = require('./commands/report');
 const { exportBackup, importBackup } = require('./commands/backup');
 const { note, comment } = require('./commands/documents');
 const { attachment } = require('./commands/attachments');
+const { distance } = require('./commands/distance');
 const ItineraryArt = require('../src/app/data/itinerary-art');
 function bool(value, label) { if (value === true || value === 'true') return true; if (value === false || value === 'false') return false; fail('USAGE', `${label}는 true 또는 false입니다.`); }
 const requireValue = (value, name) => { if (!value) fail('USAGE', `${name} 옵션이 필요합니다.`); return value; };
@@ -109,6 +110,7 @@ async function dispatch(positionals, options) {
   if (['itinerary', 'expense', 'packing', 'companion', 'reservation'].includes(group)) {
     if (action === 'summary') return Costs.summarize(snapshot, { date: options.date || '' });
     if (action === 'list') return filterRows(group === 'reservation' ? Companion.reservations(snapshot) : group === 'itinerary' ? require('../src/app/shared/itinerary-order').sort(Domain.list(snapshot, group)) : Domain.list(snapshot, group), options);
+    if (action === 'distance') return distance(snapshot, options);
     if (action === 'show') {
       requireValue(options.id, '--id');
       if (group !== 'reservation') return Domain.find(snapshot, group, options.id);

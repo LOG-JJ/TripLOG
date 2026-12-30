@@ -6,11 +6,14 @@ const { securityHeaders } = require('./helpers/security-headers');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon', '.txt': 'text/plain', '.gz': 'application/gzip' };
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
-function createServer({ pagesRedirects = false } = {}) {
+// remember: read each file once. For checks, where the source stays as it is;
+// the preview keeps reading so that an edit shows on the next load.
+function createServer({ pagesRedirects = false, remember = false } = {}) {
+  const known = new Map();
   const publicFiles = new Set(deploymentFiles().filter(file => !file.startsWith('_')));
-  const headers = securityHeaders();
+  const headers = Object.entries(securityHeaders());
   return http.createServer(async (req, res) => {
-    for (const [name, value] of Object.entries(headers)) if (!res.hasHeader(name)) res.setHeader(name, value);
+    for (const [name, value] of headers) if (!res.hasHeader(name)) res.setHeader(name, value);
     res.setHeader('Cache-Control', 'no-store');
     try {
       const host = new URL(`http://${req.headers.host || ''}`);
@@ -25,9 +28,13 @@ function createServer({ pagesRedirects = false } = {}) {
       if (pathname === '/repair') pathname = '/repair.html';
       const publicFile = pathname.slice(1);
       if (!publicFiles.has(publicFile)) { res.writeHead(404).end(); return; }
-      const file = await fs.realpath(path.join(root, sourceFile(publicFile)));
-      if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
-      const data = await fs.readFile(file);
+      let data = known.get(publicFile);
+      if (!data) {
+        const file = await fs.realpath(path.join(root, sourceFile(publicFile)));
+        if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
+        data = await fs.readFile(file);
+        if (remember) known.set(publicFile, data);
+      }
       res.writeHead(200, { 'Content-Type': types[path.extname(publicFile)] || 'application/octet-stream', 'Content-Length': data.length });
       res.end(req.method === 'HEAD' ? undefined : data);
     } catch (_) { res.writeHead(404).end(); }

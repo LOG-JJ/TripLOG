@@ -6,7 +6,7 @@ const output = process.env.TRIPLOG_UI_SNAPSHOT_DIR || artifactDirectory("trip-na
 const seed = { ...require("./fixtures/trip-library").find((trip) => trip.id === "library-osaka"), id: "navigation-fixture", itineraryItems: Array.from({ length: 10 }, (_, i) => ({ id: `navigation-stop-${i}`, date: "2026-09-25", time: `${String(8 + i).padStart(2, "0")}:00`, place: `\uC624\uC0AC\uCE74 \uC5EC\uD589 \uC7A5\uC18C ${i + 1}`, theme: "sightseeing", createdAt: i })) };
 async function main() {
   fs.mkdirSync(output, { recursive: true });
-  const { server, origin } = await startServer(() => createServer({ pagesRedirects: true }));
+  const { server, origin } = await startServer(() => createServer({ pagesRedirects: true, remember: true }));
   const browser = await launchBrowser(), errors = [], consoleIssues = [], layouts = [];
   try {
     const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, timezoneId: "Asia/Seoul", hasTouch: true });

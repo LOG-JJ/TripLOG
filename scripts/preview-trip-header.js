@@ -6,7 +6,7 @@ const { createServer } = require('./serve-test');
 const headerTrips = require('../tests/fixtures/trip-header');
 const root = path.resolve(__dirname, '..');
 function createTripHeaderPreview({ serviceWorkers = false, fixtures = headerTrips, now = '2026-10-04T09:00:00+09:00', displayName = '여행 헤더' } = {}) {
-  const staticFiles = createServer({ pagesRedirects: true });
+  const staticFiles = createServer({ pagesRedirects: true, remember: require.main !== module });
   const user = { id: '00000000-0000-4000-8000-000000000096', email: 'header@example.test', user_metadata: { display_name: displayName } };
   const boot = `<script>(() => {
     const NativeDate = Date, offset = Date.parse(${JSON.stringify(now)}) - Date.now();

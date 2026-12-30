@@ -15,7 +15,7 @@ function blockExternalRequests(context, origin) {
 
 async function startServer(factory) {
   if (!factory && process.env.TRIPLOG_TEST_URL) return { server: null, origin: process.env.TRIPLOG_TEST_URL };
-  const server = factory ? factory() : createServer({ pagesRedirects: true });
+  const server = factory ? factory() : createServer({ pagesRedirects: true, remember: true });
   // Browsers refuse a few high ports; ask for another when one comes up.
   const refused = new Set([5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080]);
   do {
@@ -48,4 +48,10 @@ function waitForApp(page) {
     && document.querySelector('#entrySplash')?.hidden !== false);
 }
 
-module.exports = { launchBrowser, fixtureToken, blockExternalRequests, startServer, stopServer, seedTrip, waitForApp };
+// The app draws again a moment after the width changes. The same check must
+// hold within a short time; what stays wrong still fails with its own message.
+async function eventually(check, limit = 4000) {
+  for (const until = Date.now() + limit; ; await new Promise(resolve => setTimeout(resolve, 60))) try { return await check(); } catch (error) { if (Date.now() > until) throw error; }
+}
+
+module.exports = { eventually, launchBrowser, fixtureToken, blockExternalRequests, startServer, stopServer, seedTrip, waitForApp };

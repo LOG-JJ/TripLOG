@@ -8,7 +8,7 @@
   const desk = matchMedia('(min-width: 1100px)'), still = matchMedia('(prefers-reduced-motion: reduce)');
   const VIEWS = [['time', '시간표'], ['route', '동선'], ['board', '말판']];
   // What is open belongs to one trip and is forgotten when the trip changes.
-  const fresh = id => ({ trip: id, view: 'time', wide: '', layer: 'move', route: '', move: null, peek: '', undo: null, scroll: {}, share: null });
+  const fresh = id => ({ trip: id, view: 'time', wide: '', layer: 'move', route: '', move: null, peek: '', undo: null, scroll: {}, share: null, dist: '', from: '' });
   let ui = fresh(''), drawn = '', table = null, mount = null, sheet = null, swapDialog = null, busy = false, drag = null;
 
   const active = () => activePage === 'itinerary' && window.TripLog.features.itinerary.summary.isActive();
@@ -428,8 +428,11 @@
     if (ui.move && (!find(ui.move.id) || !canEdit())) ui.move = null;
     if (ui.wide && !view.dates.includes(ui.wide)) ui.wide = '';
     if (ui.peek && !find(ui.peek)) ui.peek = '';
+    if (ui.view === 'route' && !ui.share) glance.distance.tick(view);
     let markup;
+    if (ui.dist && (ui.view !== 'route' || !view.dates.length || ui.dist !== 'all' && !view.dates.includes(ui.dist))) ui.dist = '';
     if (ui.share) markup = glance.share.page(view, layout, ui.share);
+    else if (ui.dist && !layout.desk) markup = glance.distancePage.page(view, layout, ui);
     else {
       const title = ui.move && !layout.desk ? `<div class="gl-head"><h1 class="gl-title" tabindex="-1">${moveTitle(view, ui.move)}</h1></div>` : head(ui.view, layout);
       const body = !view.dates.length ? timeBody(view, layout) : ui.view === 'route' ? glance.routes.page(view, layout, ui) : ui.view === 'board' ? glance.board.page(view, layout) : timeBody(view, layout);
@@ -451,6 +454,7 @@
     }
     mount.querySelectorAll('[data-gl-near]').forEach(node => { node.scrollLeft = Number(node.dataset.glNear) - node.clientWidth / 2; });
     if (ui.view === 'route' && !ui.share) glance.routes.mountMap?.(mount, view, ui);
+    if (ui.dist) mount.querySelector('.gl-dist [aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     if (ui.share) glance.share.mounted?.(mount, view, ui.share);
     if (focused) mount.querySelector(focused)?.focus({ preventScroll: true });
   }
@@ -461,7 +465,7 @@
     const view = describe(), day = view.days.find(row => row.date === (date || ui.wide)) || view.days.find(row => row.today) || view.days[0]; if (!day) return;
     window.TripLog.features.itinerary.workspace.show({ date: day.date, time });
   }
-  function show(view) { if (ui.peek) closePeek({ focus: false }); ui.move = null; ui.view = view; ui.wide = view === 'time' ? ui.wide : ''; render(); }
+  function show(view) { if (ui.peek) closePeek({ focus: false }); ui.move = null; ui.dist = ''; ui.view = view; ui.wide = view === 'time' ? ui.wide : ''; render(); }
   function editDay(date) { ui.wide = ''; window.TripLog.features.itinerary.summary.editDay(date); }
   function act(event) {
     const target = event.target.closest('[data-gl], [data-rd-action]');
@@ -482,8 +486,13 @@
       case 'edit': window.TripLog.features.itinerary.summary.setMode('edit'); break;
       case 'edit-day': editDay(date); break;
       case 'open-day': ui.view = 'time'; ui.wide = date; render(); window.scrollTo({ top: 0, behavior: 'instant' }); break;
-      case 'route-day': ui.view = 'route'; ui.route = date; render(); window.scrollTo({ top: 0, behavior: 'instant' }); break;
-      case 'route': ui.route = date || ''; render(); break;
+      case 'route-day': ui.view = 'route'; ui.dist = ''; ui.route = date; render(); window.scrollTo({ top: 0, behavior: 'instant' }); break;
+      case 'route': ui.dist = ''; ui.route = date || ''; render(); break;
+      case 'dist': openDistance(date, { from: ui.dist ? ui.from : '' }); break;
+      case 'dist-back': closeDistance(); break;
+      case 'dist-start': glance.distance.start(describe()); break;
+      case 'dist-stop': glance.distance.stop(); break;
+      case 'dist-pin': { const item = find(id); if (item && canEdit()) { const { form, editor } = window.TripLog.features.itinerary; editor.open(form.draftOfItem(item), { find: true }); } break; }
       case 'time': { const item = find(id); closePeek({ focus: false }); if (item) { startItineraryEdit(item); window.TripLog.features.itinerary.workspace.time(); } break; }
       case 'move': startMove(id); break;
       case 'place': { const item = find(id), view = describe(), gap = item && (firstGap(view, item, view.dates.includes(item.date) ? item.date : '') || firstGap(view, item)); if (item) startMove(id, gap || {}); break; }
@@ -519,7 +528,7 @@
     mount.addEventListener('click', act); mount.addEventListener('keydown', keys); pointers();
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || !active() || document.querySelector('dialog[open]')) return;
-      if (drag?.live) endDrag(false); else if (ui.move) cancelMove(); else if (ui.peek) closePeek(); else if (ui.share) { ui.share = null; render(); }
+      if (drag?.live) endDrag(false); else if (ui.move) cancelMove(); else if (ui.peek) closePeek(); else if (ui.share) { ui.share = null; render(); } else if (ui.dist) closeDistance();
     });
     document.addEventListener('pointerdown', event => { if (ui.peek && !sheet?.open && active() && !event.target.closest('#glPop, .gl-stop, dialog, .rd-toast')) closePeek({ focus: false }); });
     window.addEventListener('triplog:weather', () => { if (active()) render(); });
@@ -528,11 +537,24 @@
     setInterval(() => { if (active() && !document.hidden) render(); }, 30000);
   }
   // Leaving the summary also drops whatever was half done in it.
-  function leave() { ui.move = null; ui.peek = ''; ui.share = null; ui.wide = ''; if (drag) endDrag(false); if (sheet?.open) sheet.close(); if (swapDialog?.open) swapDialog.close(); glance.routes.release?.(mount); drawn = ''; if (mount) mount.replaceChildren(); }
+  function leave() { ui.move = null; ui.peek = ''; ui.share = null; ui.dist = ''; ui.wide = ''; if (drag) endDrag(false); if (sheet?.open) sheet.close(); if (swapDialog?.open) swapDialog.close(); glance.routes.release?.(mount); drawn = ''; if (mount) mount.replaceChildren(); }
   function openView(view) { ui.view = VIEWS.some(([id]) => id === view) ? view : 'time'; }
+
+  /* Distances: the whole trip first, one day behind it. Coming from a day of
+     the plan, back leads there again. */
+  function turned() { render(); window.scrollTo({ top: 0, behavior: 'instant' }); mount?.querySelector('.gl-dist h1, .gl-aside h2')?.focus({ preventScroll: true }); }
+  function openDistance(date = 'all', { from = '' } = {}) {
+    const { summary } = window.TripLog.features.itinerary;
+    if (!summary.isActive()) summary.setMode('summary', { restoreScroll: false });
+    ui.view = 'route'; ui.route = ''; ui.share = null; ui.dist = date; ui.from = from; turned();
+  }
+  function closeDistance() {
+    if (ui.from === 'itinerary') { ui.dist = ui.from = ''; window.TripLog.features.itinerary.summary.setMode('edit'); return; }
+    ui.dist = ui.dist === 'all' ? '' : 'all'; turned();
+  }
 
   // Other pages reach the save-and-share page through here.
   function openShare(tab) { const { summary } = window.TripLog.features.itinerary; window.TripLog.features.redesign.workspace.navigate('itinerary', { date: 'all' }); summary.setMode('summary', { restoreScroll: false }); ui.share = glance.share.start(tab); render(); window.scrollTo({ top: 0, behavior: 'instant' }); mount?.querySelector('h1')?.focus({ preventScroll: true }); }
 
-  window.TripLog.register('features.glance.workspace', { render, leave, openView, openShare, describe, button, layout: layoutNow, commit, openPeek, canEdit, sunOn, bare, me: () => window.TripLog.features.home.tripSummary.mine(state), ui: () => ui });
+  window.TripLog.register('features.glance.workspace', { render, leave, openView, openShare, openDistance, describe, button, layout: layoutNow, commit, openPeek, canEdit, sunOn, bare, me: () => window.TripLog.features.home.tripSummary.mine(state), ui: () => ui });
 })();

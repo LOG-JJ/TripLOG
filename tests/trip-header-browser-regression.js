@@ -1,5 +1,5 @@
 const { artifactDirectory } = require('../scripts/helpers/artifact-output');
-const { launchBrowser, blockExternalRequests } = require('./helpers/browser-fixture');
+const { launchBrowser, blockExternalRequests, eventually } = require('./helpers/browser-fixture');
 // Browser plugin unavailable; use the existing isolated Playwright/Edge workflow.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -26,7 +26,7 @@ async function main() {
       const records = list => (list || []).map(({ _syncPosition, ...record }) => record);
       return window.TripLog.persistence.stateStorage.getTrips().map(({ id, tripName, city, countryCode, startDate, endDate, entries, itineraryItems, companions }) => ({ id, tripName, city, countryCode, startDate, endDate, entries: records(entries), itineraryItems: records(itineraryItems), companions: records(companions) })).sort((a, b) => a.id.localeCompare(b.id));
     });
-    const layout = async (name, maxHeight = 375) => {
+    const layout = (name, maxHeight = 375) => eventually(() => measured(name, maxHeight)), measured = async (name, maxHeight) => {
       const metrics = await hero.evaluate(el => {
         const rect = node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
         const title = el.querySelector('.th-countdown');

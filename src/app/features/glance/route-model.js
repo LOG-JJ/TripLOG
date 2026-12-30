@@ -7,7 +7,8 @@
 })(typeof window === 'undefined' ? globalThis : window, function (G) {
   'use strict';
   // Where each day goes, as points and curves. Pure: the caller looks up the
-  // coordinates. Curves only join places; they do not follow roads or rails.
+  // coordinates. Curves only join places; ways that follow roads and rails come
+  // from distance.js.
   const RAD = Math.PI / 180, TILE = 512, clamp = (value, low, high) => Math.min(high, Math.max(low, value));
   const valid = point => point && Number.isFinite(point.lat) && Number.isFinite(point.lon) && Math.abs(point.lat) <= 85 && Math.abs(point.lon) <= 180 && !(point.lat === 0 && point.lon === 0);
   function distance(a, b) {
@@ -34,6 +35,14 @@
   function arc(a, b, bend = .16, steps = 32) {
     const s = Math.cos((a.lat + b.lat) / 2 * RAD) || 1, X = (b.lon - a.lon) * s, Y = b.lat - a.lat, cx = (a.lon + b.lon) / 2 - Y * bend / s, cy = (a.lat + b.lat) / 2 + X * bend;
     return Array.from({ length: steps + 1 }, (_, i) => { const t = i / steps, u = 1 - t; return { lon: u * u * a.lon + 2 * u * t * cx + t * t * b.lon, lat: clamp(u * u * a.lat + 2 * u * t * cy + t * t * b.lat, -85, 85) }; });
+  }
+
+  // The same line in equal steps, however unevenly its points were placed.
+  function along(points, steps) {
+    const run = [0]; for (let i = 1; i < points.length; i++) run.push(run[i - 1] + distance(points[i - 1], points[i]));
+    const all = run.at(-1); if (!(all > 0)) return Array.from({ length: steps + 1 }, () => points[0]);
+    let i = 1;
+    return Array.from({ length: steps + 1 }, (_, n) => { const aim = all * n / steps; while (i < points.length - 1 && run[i] < aim) i++; const a = points[i - 1], b = points[i], t = clamp((aim - run[i - 1]) / (run[i] - run[i - 1] || 1), 0, 1); return { lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t }; });
   }
 
   // Points of the main area and the few far ones, such as an airport.
@@ -73,5 +82,5 @@
     });
     return { days, beds: beds.filter(Boolean), missing, points: days.flatMap(row => row.stops) };
   }
-  return Object.freeze({ valid, distance, fit, projector, arc, split, build });
+  return Object.freeze({ valid, distance, fit, projector, arc, along, split, build });
 });

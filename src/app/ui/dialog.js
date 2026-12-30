@@ -10,12 +10,15 @@
     dialog.innerHTML = markup;
     options.set(dialog, { labelledBy });
     dialog.addEventListener('close', () => {
+      // The event can arrive a quarter of a second late. When the window is
+      // already open again it belongs to the last use and must not clear this one.
+      if (dialog.open) return;
       onClose?.(dialog);
       const target = dialog.returnFocus?.isConnected ? dialog.returnFocus : fallbackFocus?.();
       const focused = document.activeElement;
       // Native close restores focus immediately, but its event is queued. Do
       // not steal focus from a newer action or a dialog opened in the meantime.
-      if (!dialog.open && (!focused || focused === document.body || dialog.contains(focused))) target?.focus({ preventScroll: true });
+      if (!focused || focused === document.body || dialog.contains(focused)) target?.focus({ preventScroll: true });
     });
     if (dismissOutside) dialog.addEventListener('click', event => {
       if (event.target !== dialog) return;

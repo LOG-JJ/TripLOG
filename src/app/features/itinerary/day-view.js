@@ -47,7 +47,7 @@
   const lineOf = (day, w, pad) => day.items.length || day.blocks.length ? P.line(view, day, { w, pad, edit: canEdit() }) : `<div class="row ctr" style="padding:18px 0 6px">${S.picture('travel', 132, 'opacity:.9')}</div>`;
   function phone(w) {
     const day = dayAt(), points = glance.routes.points(view, day.index);
-    return `${headRow('일정', mainButtons())}${P.days(view, day.date, w)}${strip(w, points)}<section class="px16 pt18">${P.dayHead(day)}${P.facts(day)}</section><section class="px16 pt8">${lineOf(day, w - 32, 16)}${canEdit() ? `<div class="mt12">${P.add(w - 32, act('add', { date: day.date }))}</div>` : ''}${credit(day)}</section>`;
+    return `${headRow('일정', mainButtons())}${P.days(view, day.date, w)}${strip(w, points)}<section class="px16 pt18">${P.dayHead(day, { w: w - 32, view })}${P.facts(day)}</section><section class="px16 pt8">${lineOf(day, w - 32, 16)}${canEdit() ? `<div class="mt12">${P.add(w - 32, act('add', { date: day.date }))}</div>` : ''}${credit(day)}</section>`;
   }
   function placeCard(row) {
     const w = 291, item = row.item, day = dayAt(), extra = [], set = M.minutes(day.sun?.sunset), time = G.span(item), memo = String(item.memo || '').replace(/\s+/g, ' ').trim(), url = M.directions(item, state), way = wayOf(w, row);
@@ -65,7 +65,7 @@
     const day = dayAt(), picked = ui.pick && !window.TripLog.features.itinerary.editor?.isOpen() && stopsOf(day).find(row => row.id === ui.pick), points = glance.routes.points(view, day.index) || wishPoints().length;
     return `${deskHead('일정', `${S.seg([['날짜별', act('nothing')], ['요약', act('summary')]], 0, { cls: 'no', h: 40, px: 18, label: '보기' })}${B('가고 싶은 곳', { icon: 'heart', k: 'w', h: 48, fs: 15, ifill: 'pink', at: act('ideas') })}${canEdit() ? B('일정 추가', { icon: 'plus', h: 48, fs: 15, at: act('add', { date: day.date }) }) : ''}`)}
 <div class="row g10 px32" data-scroll="days" role="tablist" aria-label="날짜" style="padding-top:9px;padding-bottom:20px;overflow:auto hidden">${view.days.map(row => deskDay(row, row === day)).join('')}</div>
-<div class="row str" style="border-top:${bd}"><section class="no px20 pt20 pb24" style="width:430px;border-right:${bd}">${P.dayHead(day)}${P.facts(day)}<div class="mt8">${lineOf(day, 389, 20)}</div>${canEdit() ? `<div class="mt16">${P.add(389, act('add', { date: day.date }))}</div>` : ''}${credit(day)}</section>
+<div class="row str" style="border-top:${bd}"><section class="no px20 pt20 pb24" style="width:430px;border-right:${bd}">${P.dayHead(day, { w: 389, view })}${P.facts(day)}<div class="mt8">${lineOf(day, 389, 20)}</div>${canEdit() ? `<div class="mt16">${P.add(389, act('add', { date: day.date }))}</div>` : ''}${credit(day)}</section>
 <section class="grow rel hid" data-map-area style="min-height:820px;background:#EEF1EA"><div class="abs l0 r0" style="top:0;left:0;right:0;height:max(820px, min(100%, calc(100vh - 24px)));position:sticky" data-key="sticky"><div data-hold data-key="map" class="gl" data-map-slot style="position:absolute;inset:0"></div>${points ? '' : `<div class="abs row ctr col g12" style="inset:0;align-items:center">${S.picture('travel', 180)}${blankMap(day)}</div>`}<div class="abs row g8" style="left:16px;top:16px;z-index:10">${lenses()}</div>${picked ? placeCard(picked) : ''}</div></section></div>`;
   }
 
@@ -253,6 +253,7 @@ ${ui.calendar ? `<div class="abs bg-white b" data-key="calendar" style="left:12p
     unpick: () => { const id = ui.pick; ui.pick = ''; draw(); page.host.querySelector(`[data-focus="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); },
     order: target => startOrder(target.dataset.id), lift: target => { ui.order.focus = target.dataset.id; draw(); }, 'order-cancel': endOrder, 'order-save': saveOrder,
     book: target => window.TripLog.features.travelCompanion.workspace.newReservation(target.dataset.kind),
+    distance: target => glance.workspace.openDistance(target.dataset.date, { from: 'itinerary' }),
     map: () => openMap(dayAt().date), 'map-close': () => closeMap(), calendar: () => { ui.calendar = !ui.calendar; draw(); },
     layer: target => { const { name } = target.dataset; ui.layers[name] = !ui.layers[name]; draw(); if (name === 'wish' && ui.layers.wish && !wishPoints().length) window.TripLog.ui.toast.show({ title: P.wishes().length ? '위치를 아는 곳 없음' : '담아 둔 곳 없음', icon: 'heart', tone: 'pink' }); },
     'place-find': () => glance.routes.findNow(view, dayAt().index), pin: target => pick(target.dataset.id), 'wish-pin': target => edit(target.dataset.id), here: locate,
@@ -282,7 +283,7 @@ ${ui.calendar ? `<div class="abs bg-white b" data-key="calendar" style="left:12p
   }
   function after({ w, desk: wide }) {
     const host = page.host, slot = host.querySelector('[data-map-slot]'), day = view.days.length && dayAt();
-    if (day && !drag && ui.face !== 'order') glance.routes.seek(view, day.index, ui.layers.wish ? P.wishes() : []);
+    if (day && !drag && ui.face !== 'order') { glance.routes.seek(view, day.index, ui.layers.wish ? P.wishes() : []); glance.distance.tick(view); }
     if (slot && day) {
       const big_ = ui.face === 'map', own = big_ || wide ? { pick: true, sel: ui.pick, wishes: wishPoints(), lines: ui.layers.route, booked: ui.layers.book, here: ui.here, low: big_ ? 206 : 0, top: big_ ? 122 : 72, pad: big_ ? { top: 170, right: 58, bottom: 250, left: 58 } : { top: 110, right: ui.pick ? 380 : 90, bottom: 80, left: 90 }, focus: big_ ? ui.pick : '', block: big_ ? [[0, 0, w, 116], [0, slot.clientHeight - 208, w, slot.clientHeight]] : [[0, 0, 420, 68], ...(ui.pick ? [[slot.clientWidth - 350, 0, slot.clientWidth, 480]] : [])] } : { pick: false, wishes: [], bare: false, pad: { top: 40, right: 60, bottom: 34, left: 44 } };
       if (!glance.routes.attach(slot, view, { only: day.index, hot: null, big: wide, own })) glance.routes.release(host);
