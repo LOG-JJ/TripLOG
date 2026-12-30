@@ -66,7 +66,7 @@ async function main() {
         return img?.complete && img.naturalWidth > 0 && img.currentSrc.endsWith(mobile ? '/kr-suncheon-mobile.webp' : '/kr-suncheon.webp');
       }, width < 768);
       await layout(String(width));
-      await hero.screenshot({ path: path.join(output, `header-${width}.png`), animations: 'disabled' });
+      await eventually(() => hero.screenshot({ path: path.join(output, `header-${width}.png`), animations: 'disabled' }));
       if (width === 390 || width === 1440) await page.screenshot({ path: path.join(output, `overview-${width}.png`), fullPage: true, animations: 'disabled' });
     }
     console.log('PASS postcard header: correct countdown/dates/members, loaded local typography and city artwork; 320/360/390/480/599/600/613/767/768/1024/1440 keep information left, artwork right, no bottom image gap');
@@ -115,10 +115,10 @@ async function main() {
     assert.equal(await hero.locator('.th-full-name').textContent(), '가족과 함께 떠나는 아주 길고 긴 이름의 가을 여행 기록');
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 }); await layout(`long ${width}`);
-      await hero.screenshot({ path: path.join(output, `long-${width}.png`), animations: 'disabled' });
+      await eventually(() => hero.screenshot({ path: path.join(output, `long-${width}.png`), animations: 'disabled' }));
     }
     await page.setViewportSize({ width: 320, height: 844 });
-    await hero.screenshot({ path: path.join(output, 'long-320.png'), animations: 'disabled' });
+    await eventually(() => hero.screenshot({ path: path.join(output, 'long-320.png'), animations: 'disabled' }));
     await render({ trip: { tripName: '<img src=x onerror=alert(1)>', city: '' }, countdown: 'PLANNING', period: '날짜 미정', nights: 0, members: 0 });
     assert.equal(await hero.locator('.th-full-name img').count(), 0);
     assert.equal(await hero.getAttribute('data-scene'), 'theme-travel');
