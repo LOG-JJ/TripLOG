@@ -46,7 +46,8 @@ async function main() {
   const summary = async page => { await page.locator('#itineraryEditView [data-act=summary]').first().click(); await page.locator('#itinerarySummaryView [role=tab][data-value=route]').click(); await page.locator('#itinerarySummaryView [data-gl=dist]').first().waitFor(); };
   const shot = (page, name) => page.screenshot({ path: `${output}/${name}.png`, fullPage: true, animations: 'disabled' });
   const fits = async (page, name) => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${name} is wider than the screen`);
-  const plan = page => page.evaluate(() => JSON.stringify([state.itineraryItems, state.travelCompanion]));
+  // The position is filled in by the sync layer whenever it gets to it.
+  const plan = page => page.evaluate(() => [state.itineraryItems.map(({ _syncPosition, ...item }) => item), JSON.parse(JSON.stringify(state.travelCompanion))]);
   const asked = calls => calls.foot.length + calls.car.length + calls.transit.length;
   const settled = page => page.waitForFunction(() => { const { distance, workspace, routes } = window.TripLog.features.glance; return !routes.looking() && distance.status(distance.of(workspace.describe())) === 'ready'; }, null, { timeout: 45000 });
   try {
@@ -83,7 +84,7 @@ async function main() {
       await page.evaluate(() => window.TripLog.features.itinerary.summary.setMode('edit')); const edit = page.locator('#itineraryEditView'); await edit.locator('[data-leaf="2026-11-03"]').click();
       const link = edit.locator('[data-act=distance]'); await link.waitFor(); assert((await link.innerText()).replace(/\s/g, '').includes(`${day}km`)); assert(await edit.locator('[data-transit-open]', { hasText: 'km' }).count() >= 4, 'each leg has its distance'); await fits(page, 'plan'); await shot(page, `${width}-plan`);
       const count = asked(calls); await link.click(); await view.getByText('11.3 화').waitFor(); await view.locator('[data-gl=dist-back]').click(); await edit.locator('[data-act=distance]').waitFor();
-      assert.equal(await plan(page), before, 'looking never changes the trip');
+      assert.deepEqual(await plan(page), before, 'looking never changes the trip');
 
       if (width === 390) {
         // Kept on the device: a reload asks for nothing, a moved stop only for its own legs.
