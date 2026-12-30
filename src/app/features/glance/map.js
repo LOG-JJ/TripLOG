@@ -33,19 +33,28 @@
   const options = (container, camera, look) => ({ container, style: style(look), center: [camera.center.lon, camera.center.lat], zoom: camera.zoom, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, maxPitch: 0, renderWorldCopies: true, transformRequest: request, localIdeographFontFamily: "'TripLOG Collaboration', Pretendard, sans-serif" });
 
   // A live map in `container`. Resolves once it has really been drawn.
-  async function open(container, camera, look, { touch = false } = {}) {
+  async function open(container, camera, look, { touch = false, signal } = {}) {
     if (navigator.onLine === false) throw new Error('offline');
-    const lib = await load(), map = new lib.Map({ ...options(container, camera, look), cooperativeGestures: touch, fadeDuration: 150, locale: { 'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + 휠로 확대', 'CooperativeGesturesHandler.MacHelpText': '⌘ + 스크롤로 확대', 'CooperativeGesturesHandler.MobileHelpText': '두 손가락으로 지도 이동', 'Map.Title': '동선 지도' } });
+    const lib = await load();
+    signal?.throwIfAborted();
+    const map = new lib.Map({ ...options(container, camera, look), cooperativeGestures: touch, fadeDuration: 150, locale: { 'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + 휠로 확대', 'CooperativeGesturesHandler.MacHelpText': '⌘ + 스크롤로 확대', 'CooperativeGesturesHandler.MobileHelpText': '두 손가락으로 지도 이동', 'Map.Title': '동선 지도' } });
     map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
-    try { await drawn(map, 'load'); } catch (error) { map.remove(); throw error; }
+    try { await drawn(map, 'load', signal); } catch (error) { map.remove(); throw error; }
     return map;
   }
-  function drawn(map, event) {
+  function drawn(map, event, signal) {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Map timed out')), WAIT);
-      map.once(event, () => { clearTimeout(timer); resolve(map); });
+      const finish = error => {
+        clearTimeout(timer); signal?.removeEventListener('abort', abort);
+        map.off('error', fail); map.off(event, ready);
+        if (error) reject(error); else resolve(map);
+      };
+      const ready = () => finish(), abort = () => finish(signal.reason);
       // Without the tile index there is nothing to wait for. One lost tile is fine.
-      map.on('error', error => { if (error?.sourceId === 'omt' && !error.tile || /WebGL/i.test(error?.error?.message || '')) { clearTimeout(timer); reject(error.error || new Error('Map failed')); } });
+      const fail = error => { if (error?.sourceId === 'omt' && !error.tile || /WebGL/i.test(error?.error?.message || '')) finish(error.error || new Error('Map failed')); };
+      const timer = setTimeout(() => finish(new Error('Map timed out')), WAIT);
+      map.on(event, ready); map.on('error', fail);
+      signal?.addEventListener('abort', abort, { once: true });
     });
   }
 

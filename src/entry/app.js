@@ -151,6 +151,7 @@
     "features/glance/workspace.js",
     "features/itinerary/parts.js",
     "features/itinerary/day-view.js",
+    "features/itinerary/pin-picker.js",
     "features/itinerary/editor.js",
     "features/itinerary/transit-editor.js",
     "features/itinerary/ideas.js",

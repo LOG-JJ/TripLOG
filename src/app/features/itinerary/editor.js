@@ -223,10 +223,25 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
     if (finder?.isOpen()) finder.close(); form.draw(); form.find('#itineraryPlaceName')?.closest('.sk-body')?.querySelector('h1')?.focus({ preventScroll: true });
   }
 
-  /* ---- A shared pin changes only the location of this draft ---- */
-  function pinBody({ page, pad }) {
-    const { row, value, busy, point, failed } = pinEntry;
-    const header = `<div class="row g10 p14 r16 bg-lilacL">${ic('pin', 25, 'white', C.blue)}<div class="grow"><div class="f18 w8 lh24" style="overflow-wrap:anywhere">${esc(row.place)}</div><div class="f14 w6 c-sub lh20 mt4 keep">일정 이름은 그대로 두고 위치만 바꿔요.</div></div></div>`;
+  /* ---- Both pin sources change only the location of this draft ---- */
+  function pinBody(at) {
+    const { row, mode, picker, point } = pinEntry, onMap = mode === 'map';
+    const art = G.look(asItem(row), state), ready = onMap ? picker.point() : point;
+    const header = `<div class="row g10 r16 bg-lilacL px12 py8">
+      ${S.picture(art.art, at.w < 350 ? 46 : 58)}
+      <div class="grow"><div class="f18 w8 lh24" style="overflow-wrap:anywhere">${esc(row.place)}</div>
+      <div class="f13 w6 c-sub lh18 mt4 keep">일정 이름은 그대로 두고 위치만 바꿔요.</div></div></div>`;
+    const tabs = `<div class="row p4 r14 bg-wash g4 mt12" role="tablist" aria-label="핀 등록 방법">${
+      [['map', '지도에서 지정', 'pin'], ['link', '링크 등록', 'link']].map(([key, label, icon]) =>
+        `<button type="button" role="tab" aria-selected="${key === mode}" tabindex="${key === mode ? 0 : -1}" ${act('pin-mode', { mode: key })} class="btn grow g6 r10 H42 f${at.w < 350 ? 14 : 15} w8 nw ${key === mode ? 'bg-yellow b' : 'c-sub'}">${ic(icon, 18, 'white')}${label}</button>`
+      ).join('')}</div>`;
+    return `<section style="padding:${at.page ? 4 : 0}px ${at.pad}px 4px">${header}${tabs}
+      ${onMap ? picker.view(at) : linkBody()}
+      <div class="mt12">${B('이 핀 사용', { k: ready ? 'y' : 's', cls: 'w100', at: act('use'), off: !ready })}</div>
+      <div class="f13 w6 tc c-sub lh18 mt10">일정 편집에서 저장하면 적용돼요.</div></section>`;
+  }
+  function linkBody() {
+    const { value, busy, point, failed } = pinEntry;
     const input = `<label class="row mt18 mb8 w8 f16" for="itineraryPinLink">구글맵 공유 링크</label>
       <div class="row g8"><div class="row grow bg-white b r12 px12 H48">
       <input class="sk-input grow f16" id="itineraryPinLink" data-in="link" value="${esc(value)}" placeholder="https://maps.app.goo.gl/…" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" aria-describedby="itineraryPinStatus"></div>
@@ -237,10 +252,14 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
       : failed ? `<div class="row g8 bg-pinkL c-red r12 p12 w7 f14 lh20">${ic('alert', 19, '', C.red)}좌표를 찾지 못했어요. 구글맵에서 위치를 선택하고 공유 링크를 복사해 주세요.</div>`
       : busy ? `<div class="row g8 bg-skyL c-blue r12 p12 w7 f14">${ic('refresh', 18, '', C.blue)}위치 확인 중</div>`
       : '<div class="f14 c-sub w6">공유 링크를 붙여넣어 주세요.</div>';
-    return `<section style="padding:${page ? 4 : 0}px ${pad}px 4px">${header}${input}${preview}
-      <div role="status" class="mt12" id="itineraryPinStatus">${status}</div>
-      ${point ? '<div class="bg-skyL r12 p12 mt16 f14 w6 lh20 keep">일정 편집에서 저장하면 적용돼요.</div>' : ''}
-      <div class="mt18">${B('이 핀 사용', { k: point ? 'y' : 's', cls: 'w100', at: act('use'), off: !point })}</div></section>`;
+    return `${input}${preview}<div role="status" class="mt12" id="itineraryPinStatus">${status}</div>`;
+  }
+  function pinMode(target) {
+    const mode = target.dataset.mode;
+    if (pinEntry.mode === mode) return;
+    if (mode === 'link') pinEntry.picker.detach();
+    pinEntry.mode = mode;
+    pinScreen.draw();
   }
   function clearPinRequest() {
     clearTimeout(pinEntry?.timer);
@@ -248,7 +267,7 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
   }
   function readPin(value) {
     clearPinRequest();
-    const job = new AbortController(), run = pinEntry = { row: draft(), value, job, busy: Boolean(value.trim()) };
+    const job = new AbortController(), run = pinEntry = { ...pinEntry, value, job, point: null, failed: false, busy: Boolean(value.trim()) };
     pinScreen.draw();
     if (!run.busy) return;
     run.timer = setTimeout(async () => {
@@ -262,7 +281,7 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
     const run = pinEntry;
     let value;
     try { value = await navigator.clipboard.readText(); } catch (_) { /* Native paste is still available. */ }
-    if (pinEntry !== run || !pinScreen.isOpen()) return;
+    if (pinEntry !== run || run.mode !== 'link' || !pinScreen.isOpen()) return;
     if (value?.trim()) readPin(value.trim().slice(0, 4096));
     else {
       const input = pinScreen.find('#itineraryPinLink');
@@ -271,7 +290,9 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
     }
   }
   function applyPin() {
-    const { point, row } = pinEntry;
+    const { row, mode, picker } = pinEntry;
+    const selected = mode === 'map' && picker.point();
+    const point = mode === 'link' ? pinEntry.point : selected && Places().coordinateCandidate(selected);
     if (!point || row !== draft() || row.tripId !== state.id || !canEdit()) return;
     pinScreen.close();
     choose({ ...point, place: row.place }, { pinOnly: true });
@@ -279,7 +300,7 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
   function openPin(from) {
     if (!draft()?.place || guest || !canEdit()) return;
     if (renaming) finishName();
-    pinEntry = { row: draft(), value: '' };
+    pinEntry = { row: draft(), value: '', mode: 'map', picker: window.TripLog.features.itinerary.pinPicker.create(draft(), () => pinScreen.draw()) };
     pinScreen ||= S.screen({
       id: 'itineraryPin', kind: 'page', side: true, plain: true, back: true, title: '핀 등록',
       width: () => deskQuery.matches ? 390 : 560, draw: pinBody,
@@ -288,16 +309,19 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
         // Reserve space for the preview and confirmation before the link resolves.
         if (deskQuery.matches) {
           const panel = pinScreen.dialog;
-          const top = Math.min(parseFloat(panel.style.getPropertyValue('--sk-top')), Math.max(16, innerHeight - 748));
+          const top = Math.min(parseFloat(panel.style.getPropertyValue('--sk-top')), Math.max(16, innerHeight - (pinEntry.mode === 'map' ? 928 : 796)));
           panel.style.setProperty('--sk-top', top + 'px');
           panel.style.minHeight = Math.max(0, (form.dialog.getBoundingClientRect().bottom - top)) + 'px';
         }
+        if (pinEntry.mode === 'map') return pinEntry.picker.mount(pinScreen.find('[data-picker-map]'));
         const item = pinEntry.point;
         if (item) candidateMap(pinScreen.find('[data-pin-preview]'), { item, key: item.mapQuery });
       },
-      inputs: { link: target => readPin(target.value) },
-      acts: { paste: pastePin, use: applyPin },
-      onClose: () => { clearPinRequest(); pinEntry = null; },
+      inputs: { link: target => readPin(target.value), 'pin-query': target => pinEntry.picker.type(target.value) },
+      acts: { paste: pastePin, use: applyPin, 'pin-mode': pinMode,
+        ...Object.fromEntries(['search', 'result', 'wipe', 'reset', 'zoom', 'retry'].map(key =>
+          ['pick-' + key, target => pinEntry.picker.action(key, target)])) },
+      onClose: () => { clearPinRequest(); pinEntry?.picker.detach(); pinEntry = null; },
     });
     pinScreen.open({ returnFocus: from });
   }

@@ -366,6 +366,7 @@ function hasPlaceSearchCoordinates(result) {
 
 window.TripLog.register("features.itinerary.placeSearch", {
   resolveSharedPin,
+  coordinateCandidate,
   lookUpPlaces,
   fetchPlaceSearchResults,
   createCoordinateTextPlaceCandidate,

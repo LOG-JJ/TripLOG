@@ -23,10 +23,21 @@ async function pinFlow(browser, origin, width) {
   await seedTrip(context, { origin, user: { id: '00000000-0000-4000-8000-000000000092', email: 'pin@example.test' },
     expiry: Math.floor(Date.now() / 1000) + 3600, seed: { ...seed, id: 'pin-test', itineraryItems: [original] } });
   const shared = 'https://maps.app.goo.gl/MockTower';
-  let release;
+  let release, offlineMap = true;
   const pending = new Promise(resolve => { release = resolve; });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
+    if (url.hostname === 'tiles.openfreemap.org') {
+      const headers = { 'Access-Control-Allow-Origin': '*' };
+      if (url.pathname === '/planet') return offlineMap ? route.abort() : route.fulfill({ headers, json: {
+        tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/tiles/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14,
+      } });
+      return route.fulfill({ status: 204, headers });
+    }
+    if (url.hostname === 'nominatim.openstreetmap.org') {
+      return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: url.searchParams.get('q') === 'North Tower'
+        ? [{ place_id: 'north', name: 'North Tower', display_name: 'North Tower, Tokyo', type: 'building', lat: '35.691', lon: '139.692' }] : [] });
+    }
     if (url.hostname === 'www.google.com') return route.fulfill({ contentType: 'text/html', body: '<body style="background:#f3f6fa">Google Maps</body>' });
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/api/places') return route.fulfill({ json: { elements: [] } });
@@ -40,6 +51,8 @@ async function pinFlow(browser, origin, width) {
   page.on('pageerror', error => errors.push(error.stack));
   const editor = page.locator('#itineraryEditor[open]'), finder = page.locator('#itineraryFinder[open]'), pin = page.locator('#itineraryPin[open]');
   const input = pin.locator('#itineraryPinLink'), use = pin.locator('[data-act=use]');
+  const toLink = () => pin.getByRole('tab', { name: '링크 등록' }).click();
+  const canvas = pin.locator('[data-picker-map] canvas.maplibregl-canvas');
   const capture = async (dialog, stage) => {
     assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), stage + ' overflow at ' + width);
     await page.screenshot({ path: path.join(artifactDirectory('pin-registration'), stage + '-' + width + '.png') });
@@ -50,6 +63,19 @@ async function pinFlow(browser, origin, width) {
     await editor.waitFor(); await capture(editor, 'edit');
     await editor.locator('[data-act=register-pin]').click();
     assert(await use.isDisabled());
+    await pin.getByRole('button', { name: '다시 시도' }).waitFor();
+    offlineMap = false;
+    await pin.getByRole('button', { name: '다시 시도' }).click();
+    await pin.locator('[data-act=pick-reset]').waitFor();
+    assert(await use.isDisabled(), 'the trip centre alone must not become a pin');
+    await capture(pin, 'unconfirmed');
+    if (width < 768) await canvas.tap({ position: { x: 80, y: 90 } });
+    else await canvas.click({ position: { x: 80, y: 90 } });
+    await pin.getByText('위치 선택됨').waitFor();
+    assert(await use.isEnabled());
+    await pin.locator('[data-act=pick-reset]').click();
+    assert(await use.isDisabled());
+    await toLink();
     await capture(pin, 'empty');
     await input.fill('https://www.google.com/maps/place/Tower/@35.60,139.60,17z');
     await pin.getByText(/좌표를 찾지 못했어요/).waitFor();
@@ -66,6 +92,7 @@ async function pinFlow(browser, origin, width) {
     assert.equal(await finder.locator('[data-act=choose]').count(), 0);
     await capture(finder, 'current');
     await finder.locator('[data-act=register-pin]').click();
+    await toLink();
     await page.evaluate(url => Object.defineProperty(navigator, 'clipboard', { value: { readText: async () => url } }), shared);
     await pin.locator('[data-act=paste]').click();
     await pin.getByText('위치 확인됨').waitFor();
@@ -85,6 +112,7 @@ async function pinFlow(browser, origin, width) {
     }), [name, date, '16:00', original.memo, 'coordinate-text', true, 35.6897, 139.6916, false, '35.6897,139.6916']);
     await page.evaluate(() => startItineraryEdit(findItineraryItem('stop')));
     await editor.locator('[data-act=register-pin]').click();
+    await toLink();
     await input.fill('https://www.google.com/maps/search/8Q98GQ29%2BCX5');
     await pin.getByText('위치 확인됨').waitFor();
     await input.fill('https://example.org/maps/?q=37.5,126.77');
@@ -92,12 +120,40 @@ async function pinFlow(browser, origin, width) {
     await pin.getByText(/좌표를 찾지 못했어요/).waitFor();
     await pin.locator('[data-act=close]').click();
     assert.equal(await page.evaluate(() => itineraryDraft.candidate.lat), 35.6897, 'cancelling preserves the draft');
+    await editor.locator('[data-act=register-pin]').click();
+    await pin.locator('[data-act=pick-reset]').waitFor();
+    const search = pin.locator('#pinSearch');
+    await search.fill('North Tower'); await search.press('Enter');
+    await pin.locator('[data-act=pick-result]').first().click();
+    const status = pin.locator('[data-pin-selection]');
+    assert.match(await status.innerText(), /35\.691000, 139\.692000/);
+    const box = await canvas.boundingBox();
+    await page.mouse.move(box.x + 85, box.y + 110); await page.mouse.down();
+    await page.mouse.move(box.x + 140, box.y + 150, { steps: 10 }); await page.mouse.up();
+    await pin.getByText('위치 선택됨').waitFor();
+    const picked = await status.innerText();
+    assert(!picked.includes('35.691000, 139.692000'), 'drag chooses a new centre');
+    await capture(pin, 'map-pick');
+    await toLink(); assert(await use.isDisabled());
+    await pin.getByRole('tab', { name: '지도에서 지정' }).click();
+    await pin.getByText('위치 선택됨').waitFor();
+    assert.equal(await status.innerText(), picked, 'map selection survives switching tabs');
+    await use.click(); await pin.waitFor({ state: 'hidden' });
+    const draftPoint = await page.evaluate(() => [itineraryDraft.candidate.lat, itineraryDraft.candidate.lon]);
+    assert(picked.includes(draftPoint.map(v => v.toFixed(6)).join(', ')));
+    assert.equal(await page.evaluate(() => findItineraryItem('stop').lat), 35.6897);
+    await editor.locator('#itinerarySubmitButton').click(); await editor.waitFor({ state: 'hidden' });
+    await page.reload(); await waitForApp(page);
+    assert.deepEqual(await page.evaluate(() => {
+      const item = findItineraryItem('stop');
+      return [item.place, item.date, item.time, item.memo, item.lat, item.lon, item.coordinateSource, hasMatchingCoordinateSignature(item)];
+    }), [name, date, '16:00', original.memo, ...draftPoint, 'coordinate-text', true]);
     assert.deepEqual(errors, []);
   } finally { release(); await context.close(); }
 }
 
 async function main() {
-  const { server, origin } = await startServer(), browser = await launchBrowser();
+  const { server, origin } = await startServer(), browser = await launchBrowser({ args: ['--enable-unsafe-swiftshader'] });
   try {
     for (const width of [320, 390, 1440]) await pinFlow(browser, origin, width);
     console.log('PASS pin registration: both entries, preview guard, loading, stale response, paste, draft and saved route at 320, 390 and 1440px');
