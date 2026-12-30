@@ -69,6 +69,26 @@ async function fetchPlaceSearchResults(query, controller, { allowGoogle = false 
   return controller.signal.aborted || window.TripLog.services.maps.placeMatch.facility(query) ? [] : fetchKnowledgePlaceSearchResults(query, controller);
 }
 
+// Pin registration is stricter than place search. A name, search preview,
+// place ID or viewport alone cannot certify a coordinate.
+async function resolveSharedPin(value, signal) {
+  const text = window.TripLog.shared.placeText;
+  const links = text.links(value);
+  if (links.length !== 1 || links[0].kind !== 'map') return null;
+  const url = new URL(links[0].url);
+  const maps = /^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i.test(url.hostname)
+    && (url.hostname.startsWith('maps.') || /^\/maps(?:\/|$)/i.test(url.pathname));
+  const finder = window.TripLog.services.maps.placeFinder;
+  const short = url.hostname === 'maps.app.goo.gl' || (url.hostname === 'goo.gl' && url.pathname.startsWith('/maps/'));
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !(maps || short)) return null;
+  const pin = await finder.openLink(url.href, signal);
+  if (!pin || signal.aborted || !isValidLatLng(pin.lat, pin.lon)) return null;
+  const candidate = coordinateCandidate(pin);
+  // Keep the numeric destination independent of any tracking/query parameters.
+  if (pin.name) candidate.location = pin.address || pin.name;
+  return candidate;
+}
+
 function createCoordinateTextPlaceCandidate(query) {
   const coords = extractLatLngFromText(query);
   if (!coords) return null;
@@ -345,6 +365,7 @@ function hasPlaceSearchCoordinates(result) {
 }
 
 window.TripLog.register("features.itinerary.placeSearch", {
+  resolveSharedPin,
   lookUpPlaces,
   fetchPlaceSearchResults,
   createCoordinateTextPlaceCandidate,

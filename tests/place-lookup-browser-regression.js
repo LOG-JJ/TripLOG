@@ -2,6 +2,8 @@
 // opens, kept on this device, never written into the plan, and a way to set the
 // place by hand (or by a shared link) when nobody knows it.
 const assert = require('node:assert/strict');
+const path = require('node:path');
+const { artifactDirectory } = require('../scripts/helpers/artifact-output');
 const { launchBrowser, seedTrip, startServer, stopServer, waitForApp } = require('./helpers/browser-fixture');
 const spot = (lat, lon, tags) => ({ type: 'node', lat, lon, tags });
 const elements = [
@@ -12,9 +14,93 @@ const day = (date, names) => names.map((place, i) => ({ id: `${date}-${i}`, date
 const seed = { id: 'lookup-fixture', tripName: '도쿄', travelMode: 'overseas', city: '도쿄', country: '일본', countryCode: 'JP', startDate: '2026-10-23', endDate: '2026-10-25', entries: [], companions: [], packingList: [],
   itineraryItems: [...day('2026-10-23', ['키디랜드']), ...day('2026-10-24', ['센소지', 'Akimitsu Tempura Bar', '돈키호테 아사쿠사점']), ...day('2026-10-25', ['없는 가게 이름'])] };
 
+async function pinFlow(browser, origin, width) {
+  const context = await browser.newContext({ serviceWorkers: 'block', hasTouch: width < 768, reducedMotion: 'reduce', viewport: { width, height: 844 } });
+  context.setDefaultTimeout(9000);
+  const name = '도쿄도청 전망대', query = name + ' 일본', date = seed.startDate;
+  const original = { id: 'stop', theme: 'sightseeing', place: name, date, time: '16:00', memo: '예약 확인', createdAt: 1,
+    location: query, mapQuery: query, coordinateSource: 'google-query-preview' };
+  await seedTrip(context, { origin, user: { id: '00000000-0000-4000-8000-000000000092', email: 'pin@example.test' },
+    expiry: Math.floor(Date.now() / 1000) + 3600, seed: { ...seed, id: 'pin-test', itineraryItems: [original] } });
+  const shared = 'https://maps.app.goo.gl/MockTower';
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'www.google.com') return route.fulfill({ contentType: 'text/html', body: '<body style="background:#f3f6fa">Google Maps</body>' });
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/api/places') return route.fulfill({ json: { elements: [] } });
+    if (url.pathname === '/api/map-link') {
+      if (route.request().postDataJSON().url === shared) await pending;
+      return route.fulfill({ json: { url: 'https://www.google.com/maps/place/Tower/@35.60,139.60,17z/data=!3d35.6897!4d139.6916' } });
+    }
+    return route.continue();
+  });
+  const page = await context.newPage(), errors = [];
+  page.on('pageerror', error => errors.push(error.stack));
+  const editor = page.locator('#itineraryEditor[open]'), finder = page.locator('#itineraryFinder[open]'), pin = page.locator('#itineraryPin[open]');
+  const input = pin.locator('#itineraryPinLink'), use = pin.locator('[data-act=use]');
+  const capture = async (dialog, stage) => {
+    assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), stage + ' overflow at ' + width);
+    await page.screenshot({ path: path.join(artifactDirectory('pin-registration'), stage + '-' + width + '.png') });
+  };
+  try {
+    await page.goto(origin + '/Travel?page=itinerary'); await waitForApp(page);
+    await page.evaluate(() => startItineraryEdit(findItineraryItem('stop')));
+    await editor.waitFor(); await capture(editor, 'edit');
+    await editor.locator('[data-act=register-pin]').click();
+    assert(await use.isDisabled());
+    await capture(pin, 'empty');
+    await input.fill('https://www.google.com/maps/place/Tower/@35.60,139.60,17z');
+    await pin.getByText(/좌표를 찾지 못했어요/).waitFor();
+    assert(await use.isDisabled()); await capture(pin, 'error');
+    const request = page.waitForRequest(req => req.url().endsWith('/api/map-link'));
+    await input.fill(shared); await request;
+    await capture(pin, 'loading');
+    await input.fill('https://www.google.com/maps/search/?api=1&query=Tower');
+    release(); await pin.getByText(/좌표를 찾지 못했어요/).waitFor();
+    assert(await use.isDisabled(), 'a slow previous pin cannot replace a search-only link');
+    await pin.locator('[data-act=close]').click();
+    await editor.locator('[data-act=find]').click();
+    await finder.getByText(/좌표 미확정/).waitFor();
+    assert.equal(await finder.locator('[data-act=choose]').count(), 0);
+    await capture(finder, 'current');
+    await finder.locator('[data-act=register-pin]').click();
+    await page.evaluate(url => Object.defineProperty(navigator, 'clipboard', { value: { readText: async () => url } }), shared);
+    await pin.locator('[data-act=paste]').click();
+    await pin.getByText('위치 확인됨').waitFor();
+    assert.equal(new URL(await pin.locator('iframe').getAttribute('src')).searchParams.get('q'), '35.6897,139.6916');
+    assert(await use.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'pin action stays visible');
+    await capture(pin, 'success');
+    await use.click();
+    await finder.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => findItineraryItem('stop').coordinateSource), 'google-query-preview');
+    await editor.locator('#itinerarySubmitButton').click(); await editor.waitFor({ state: 'hidden' });
+    await page.reload(); await waitForApp(page);
+    assert.deepEqual(await page.evaluate(() => {
+      const item = findItineraryItem('stop'), { routes, workspace } = TripLog.features.glance;
+      const point = routes.routesOf(workspace.describe()).days[0].marks[0].at;
+      return [item.place, item.date, item.time, item.memo, item.coordinateSource, hasMatchingCoordinateSignature(item),
+        point.lat, point.lon, Boolean(point.rough), buildGoogleMapsRouteStopQuery(item)];
+    }), [name, date, '16:00', original.memo, 'coordinate-text', true, 35.6897, 139.6916, false, '35.6897,139.6916']);
+    await page.evaluate(() => startItineraryEdit(findItineraryItem('stop')));
+    await editor.locator('[data-act=register-pin]').click();
+    await input.fill('https://www.google.com/maps/search/8Q98GQ29%2BCX5');
+    await pin.getByText('위치 확인됨').waitFor();
+    await input.fill('https://example.org/maps/?q=37.5,126.77');
+    assert(await use.isDisabled(), 'editing a resolved link immediately invalidates the previous pin');
+    await pin.getByText(/좌표를 찾지 못했어요/).waitFor();
+    await pin.locator('[data-act=close]').click();
+    assert.equal(await page.evaluate(() => itineraryDraft.candidate.lat), 35.6897, 'cancelling preserves the draft');
+    assert.deepEqual(errors, []);
+  } finally { release(); await context.close(); }
+}
+
 async function main() {
   const { server, origin } = await startServer(), browser = await launchBrowser();
   try {
+    for (const width of [320, 390, 1440]) await pinFlow(browser, origin, width);
+    console.log('PASS pin registration: both entries, preview guard, loading, stale response, paste, draft and saved route at 320, 390 and 1440px');
     await Promise.all([390, 1440].map(async width => {
       const context = await browser.newContext({ serviceWorkers: 'block', hasTouch: width < 768, reducedMotion: 'reduce', viewport: { width, height: 900 }, timezoneId: 'Asia/Seoul' }), asked = [], errors = [];
       context.setDefaultTimeout(15000);

@@ -4,6 +4,7 @@
   const S = window.TripLog.ui.sketch, P = window.TripLog.features.itinerary.parts, W = window.TripLog.ui.wheel, { C, ic, esc, act, B, ib, big, bd, hard } = S;
   const G = window.TripLog.features.glance.model, M = window.TripLog.features.travelCompanion.model, Art = window.TripLog.shared.itineraryArt;
   const Places = () => window.TripLog.features.itinerary.placeSearch, toast = options => window.TripLog.ui.toast.show(options);
+  let pinScreen = null, pinEntry = null;
   const mapDraftKey = 'triplog.itineraryMapDraft.v1', DAY = 1440;
   const deskQuery = matchMedia('(min-width: 1100px)');
   let form = null, clock = null, finder = null, manual = null, renaming = false, pictures = false, saving = false, find = null, hand = null, pick = null, look = null, guest = null, ready = false;
@@ -17,14 +18,19 @@
   const redraw = () => { form?.draw(); clock?.draw(); };
 
   /* ---- The plan ---- */
-  const areaText = row => /^위도 .+, 경도 /.test(row.location) ? '지도에서 고른 위치' : row.location && row.location !== row.place ? row.location : '';
+  const areaText = row => /^위도 .+, 경도 /.test(row.location) || (row.location === row.place && row.candidate?.source === 'coordinate-text') ? '지도에서 고른 위치' : row.location && row.location !== row.place ? row.location : '';
   const asItem = row => ({ ...findItineraryItem(row.id || ''), place: row.place, location: row.location, theme: row.theme, themeSubtype: row.themeSubtype, memo: row.memo });
   function mapUrl(row) { const item = row.candidate?.place === row.place ? row.candidate : { place: row.place, location: row.location }; return row.place ? buildPlaceMapUrl(item) : ''; }
   function placeCard(w, row) {
-    const art = G.look(asItem(row), state), tool = (icon, label, at, k, link) => { const inside = `${icon}<span class="cut">${label}</span>`, style = `class="btn grow g6 f14 w7 nw" style="height:100%;${k ? `border-left:1.5px dashed ${C.edge}` : ''}"`; return link ? `<a href="${esc(link)}" data-map-link target="_blank" rel="noopener noreferrer" ${style}>${inside}</a>` : `<button type="button" ${style} ${at}>${inside}</button>`; };
+    const art = G.look(asItem(row), state);
+    const tool = (icon, label, at, k, link) => {
+      const inside = `${icon}<span class="cut">${label}</span>`;
+      const style = `class="btn grow col g4 f${w < 310 ? 13 : 14} w7 nw${k === 2 ? ' bg-yellowL' : ''}" style="height:100%;${k ? `border-left:1.5px dashed ${C.edge}` : ''}"`;
+      return link ? `<a href="${esc(link)}" data-map-link target="_blank" rel="noopener noreferrer" ${style}>${inside}</a>` : `<button type="button" ${style} ${at}>${inside}</button>`;
+    };
     if (!row.place) return `<button type="button" class="btn w100 g14" ${act('find')} style="height:92px;border-radius:18px;border:2px dashed ${C.ink};padding:0 16px;justify-content:flex-start">${S.picture('travel', 88)}<span class="grow f18 w8">장소 찾기</span><span class="row ctr bg-yellow b" style="width:44px;height:44px;border-radius:50%;box-shadow:0 2.5px 0 ${C.ink}">${ic('search', 22, 'white')}</span></button>`;
     const name = renaming ? `<input class="sk-input f19 w8" id="itineraryNameInput" data-in="name" data-enter="name-done" maxlength="80" value="${esc(row.place)}" aria-label="장소 이름" autocomplete="off" style="height:36px;border-bottom:2px solid ${C.ink}">` : `<span class="f19 w8 lh26" id="itineraryPlaceName" style="display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere">${esc(row.place)}</span>`;
-    return `<div class="b bg-white hid" style="width:${w}px;border-radius:18px;${hard}"><div class="row str" style="min-height:92px"><button type="button" class="btn no bg-${art.tone}" ${act('pictures')} aria-label="그림 바꾸기" aria-expanded="${pictures}" style="width:${w < 300 ? 100 : 126}px;border-right:${bd}">${S.picture(art.art, w < 300 ? 88 : 110)}</button><div class="grow col px14 py8" style="justify-content:center">${name}${areaText(row) ? `<button type="button" class="btn g4 f14 c-sub" style="justify-content:flex-start;min-height:24px" ${act('copy-address')} aria-label="주소 복사: ${esc(areaText(row))}">${ic('pin', 17, 'pink')}<span class="cut">${esc(areaText(row))}</span></button>` : ''}</div></div>${pictures ? pictureRow(row, w) : ''}<div class="row" style="height:48px;border-top:${bd}">${tool(ic('search', 19, 'yellow'), '장소 변경', act('find'))}${renaming ? tool(ic('check', 19, 'mint'), '이름 확인', act('name-done'), 1) : tool(ic('edit', 19, 'yellow'), '이름 변경', act('rename'), 1)}${tool(gm(), mapName(), '', 1, mapUrl(row))}</div></div>`;
+    return `<div class="b bg-white hid" style="width:${w}px;border-radius:18px;${hard}"><div class="row str" style="min-height:92px"><button type="button" class="btn no bg-${art.tone}" ${act('pictures')} aria-label="그림 바꾸기" aria-expanded="${pictures}" style="width:${w < 300 ? 100 : 126}px;border-right:${bd}">${S.picture(art.art, w < 300 ? 88 : 110)}</button><div class="grow col px14 py8" style="justify-content:center">${name}${isGoogleSearchOnlyItem(row.candidate) ? `<span class="row g4 f14 w6 c-blue mt4">${ic('pin', 17, 'sky')}${window.TripLog.features.glance.routes.wishPoint(row.candidate)?.rough ? '추정 위치' : '좌표 미확정'}</span>` : areaText(row) ? `<button type="button" class="btn g4 f14 c-sub" style="justify-content:flex-start;min-height:24px" ${act('copy-address')} aria-label="주소 복사: ${esc(areaText(row))}">${ic('pin', 17, 'pink')}<span class="cut">${esc(areaText(row))}</span></button>` : ''}</div></div>${pictures ? pictureRow(row, w) : ''}<div class="row" style="height:62px;border-top:${bd}">${tool(ic('search', 19, 'yellow'), '장소 변경', act('find'))}${renaming ? tool(ic('check', 19, 'mint'), '이름 확인', act('name-done'), 1) : tool(ic('edit', 19, 'yellow'), '이름 변경', act('rename'), 1)}${tool(ic('link', 21), '핀 등록', act('register-pin'), 2)}${tool(gm(), mapName(), '', 1, mapUrl(row))}</div></div>`;
   }
   // The drawing follows the name by itself; this is for choosing another.
   function pictureRow(row, w) {
@@ -79,9 +85,9 @@ ${row.id ? `<div class="cols2 g10 mt10"><button type="button" class="btn g8 ${ha
   function openForm(row, { returnFocus } = {}) {
     itineraryDraft = row; editingItineraryId = row.id; renaming = false; pictures = false; saving = false;
     form ||= S.screen({ id: 'itineraryEditor', kind: 'panel', width: () => deskQuery.matches ? 390 : 560, plain: true, title: () => draft()?.id ? '일정 편집' : draft()?.copying ? '일정 복사' : draft()?.wish && !draft()?.date ? '장소 담기' : '일정 추가', draw: body, after: at => place(() => form)(at),
-      onClose: () => { if (finder?.isOpen()) finder.close(); if (clock?.isOpen()) clock.close(); if (ticket?.isOpen()) ticket.close(); clearItineraryEditMode(); clearMapDraft(); window.TripLog.features.itinerary.dayView.draw(); window.TripLog.features.itinerary.ideas?.draw(); },
+      onClose: () => { if (pinScreen?.isOpen()) pinScreen.close(); if (finder?.isOpen()) finder.close(); if (clock?.isOpen()) clock.close(); if (ticket?.isOpen()) ticket.close(); clearItineraryEditMode(); clearMapDraft(); window.TripLog.features.itinerary.dayView.draw(); window.TripLog.features.itinerary.ideas?.draw(); },
       acts: {
-        find: () => openFinder(), rename: () => { renaming = true; redraw(); const input = form.find('#itineraryNameInput'); input?.focus(); input?.select(); }, 'name-done': finishName, 'copy-address': () => copyText(areaText(draft())),
+        find: () => openFinder(), 'register-pin': openPin, rename: () => { renaming = true; redraw(); const input = form.find('#itineraryNameInput'); input?.focus(); input?.select(); }, 'name-done': finishName, 'copy-address': () => copyText(areaText(draft())),
         pictures: () => { pictures = !pictures; redraw(); }, subtype: target => { draft().themeSubtype = target.dataset.value; touch(); redraw(); },
         theme: target => { const row_ = draft(); if (row_.theme !== target.dataset.value) { row_.theme = target.dataset.value; row_.themeSubtype = ''; touch(); redraw(); } },
         day: target => { const row_ = draft(); row_.date = row_.wish && row_.date === target.dataset.date ? '' : target.dataset.date; row_.error = ''; touch(); redraw(); },
@@ -142,8 +148,8 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
   function confirmClock() { const row = draft(); row.time = pick.time; row.endTime = pick.endTime; touch(); clock.close(); }
 
   /* ---- Finding a place ---- */
-  const candidateMap = slot => {
-    const { item, key } = look || {}; if (!slot || !item) { if (slot && !item) { slot.replaceChildren(); slot.dataset.shown = ''; } return; }
+  const candidateMap = (slot, preview = look) => {
+    const { item, key } = preview || {}; if (!slot || !item) { if (slot && !item) { slot.replaceChildren(); slot.dataset.shown = ''; } return; }
     if (slot.dataset.shown === key) return; slot.dataset.shown = key;
     if (isDomesticMapTrip()) { let host = slot.querySelector('.triplog-domestic-map'); if (!host) { slot.replaceChildren(); host = document.createElement('div'); host.className = 'triplog-domestic-map'; host.style.cssText = 'position:absolute;inset:0;height:100%'; slot.append(host); } renderEmbeddedDomesticMap(host, [item], { isCurrent: () => slot.isConnected && slot.dataset.shown === key }); return; }
     const frame = document.createElement('iframe'); frame.title = 'Google 지도 위치 미리보기'; frame.referrerPolicy = 'no-referrer-when-downgrade'; frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0'; frame.src = buildPlaceEmbedUrl(item); slot.replaceChildren(frame);
@@ -151,13 +157,22 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
   const lookAt = item => { look = item && !item.dull ? { item, key: JSON.stringify([item.place, item.location, item.lat, item.lon, item.mapQuery]) } : null; };
   const mapBox = (w, h, st) => `<div class="rel hid bg-wash" style="width:${w}px;height:${h}px;${st}" role="group" aria-label="지도에서 본 위치"><div data-hold data-key="lookmap" data-look-map style="position:absolute;inset:0"></div>${look ? `<a href="${esc(buildPlaceMapUrl(look.item))}" data-map-link target="_blank" rel="noopener noreferrer" class="btn abs g6 bg-white b f14 w8 nw" style="right:10px;top:10px;height:44px;border-radius:14px;padding:0 13px 0 10px;box-shadow:0 2.5px 0 ${C.ink};z-index:4">${gm(22)}${mapName()} 열기</a>` : `<div class="abs row ctr" style="inset:0">${S.picture('travel', 150)}</div>`}</div>`;
   const credit = source => ({ 'google-places': `${gm(16)}Google Maps`, 'nominatim-search': '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>', 'knowledge-search': 'Wikipedia' }[source] || '');
+  // An embedded search may show a marker even though the draft only has text.
+  const needsPin = row => Boolean(row && !guest && draft()?.place &&
+    (row.current || row.place === draft().place) && !getBestRouteCoordinates(row, { requireSignature: false }));
   function results(w) {
     const wide = find.rows.length > 5;
-    return `<div class="col g8" role="radiogroup" aria-label="장소 검색 결과" ${wide ? '' : ''}>${find.rows.map((row, k) => { const on = k === find.on, art = G.look({ ...asItem(draft()), place: row.place, location: row.location, themeSubtype: '' }, state), sub = row.source === 'google-query-preview' ? `${mapName()} 검색` : /^위도/.test(row.location || '') ? '지도에서 고른 위치' : row.location; return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" class="btn w100" ${act('result', { n: k })} style="min-height:66px;border-radius:15px;padding:8px 13px 8px 11px;gap:11px;${on ? `background:${C.yellowL};border:2.5px solid ${C.ink};${hard}` : `border:1.5px solid ${C.edge}`}"><span class="row ctr no bg-${art.tone}" style="width:42px;height:42px;border-radius:50%;border:${bd}">${ic(row.source === 'google-query-preview' ? 'search' : art.icon, 23, 'white')}</span><span class="grow"><span class="row g6"><span class="f16 w8 lh22 cut">${esc(row.place)}</span>${row.current ? '<span class="f12 w7 lh18 px6 r6 bg-mintL nw no">현재</span>' : ''}</span><span class="f14 c-sub cut lh20" style="display:block">${esc(sub || '')}</span></span>${on ? `<span class="row ctr no bg-yellow b" style="width:28px;height:28px;border-radius:50%">${ic('check', 17)}</span>` : ''}</button>`; }).join('')}</div>`;
+    return `<div class="col g8" role="radiogroup" aria-label="장소 검색 결과" ${wide ? '' : ''}>${find.rows.map((row, k) => { const on = k === find.on, art = G.look({ ...asItem(draft()), place: row.place, location: row.location, themeSubtype: '' }, state), sub = isGoogleSearchOnlyItem(row) ? `${mapName()} 검색 · 좌표 미확정` : /^위도/.test(row.location || '') ? '지도에서 고른 위치' : row.location; return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" class="btn w100" ${act('result', { n: k })} style="min-height:66px;border-radius:15px;padding:8px 13px 8px 11px;gap:11px;${on ? `background:${C.yellowL};border:2.5px solid ${C.ink};${hard}` : `border:1.5px solid ${C.edge}`}"><span class="row ctr no bg-${art.tone}" style="width:42px;height:42px;border-radius:50%;border:${bd}">${ic(row.source === 'google-query-preview' ? 'search' : art.icon, 23, 'white')}</span><span class="grow"><span class="row g6"><span class="f16 w8 lh22 cut">${esc(row.place)}</span>${row.current ? '<span class="f12 w7 lh18 px6 r6 bg-mintL nw no">현재</span>' : ''}</span><span class="f14 c-sub cut lh20" style="display:block">${esc(sub || '')}</span></span>${on && !needsPin(row) ? `<span class="row ctr no bg-yellow b" style="width:28px;height:28px;border-radius:50%">${ic('check', 17)}</span>` : ''}</button>`; }).join('')}</div>`;
   }
   function finderBody({ w, page, pad }) {
     const inner = w - pad * 2, found = find.rows.filter(row => !row.current && row.source !== 'google-query-preview'), label = draft()?.id ? '이 장소로 변경' : '이 장소 선택', hint = find.busy ? '찾는 중' : find.asked && !found.length ? '주소 후보 없음' : '', input = `<form data-find class="row g8 bg-white b pl14" style="width:${inner}px;height:54px;border-radius:16px;padding-right:5px">${ic('search', 22)}<input class="sk-input grow f16 w7" id="itineraryPlaceInput" type="search" enterkeyhint="search" maxlength="200" data-in="query" value="${esc(find.query)}" placeholder="장소 이름, 주소, 지도 링크" aria-label="장소" autocomplete="off">${find.query ? ib('x', '지우기', { i: 17, s: 40, at: act('wipe') }) : ''}<button type="submit" id="placeSearchButton" class="btn bg-yellow b f15 w8 nw" style="height:44px;border-radius:12px;padding:0 15px">검색</button></form>`;
     const list = `<div class="row btw mb10"><h2 class="m0 row g8 f${page ? 18 : 16} w8 lh26">검색 결과${found.length ? S.count(found.length) : ''}</h2><span class="row g4 f13 w6 c-sub nw" role="status">${hint || credit(found[0]?.source)}</span></div>${results(inner)}`;
+    const selected = find.rows[find.on];
+    if (needsPin(selected)) {
+      const note = `<div class="bg-skyL r12 p12 mt14 f14 w6 lh20 keep" role="status">미리보기 위치를 저장하려면 공유 링크를 붙여넣어 주세요.</div>`;
+      const buttons = `<div class="row g10 mt16"><div class="grow">${B('직접 입력', { k: 'w', cls: 'w100', fs: 15, at: act('manual') })}</div><div class="grow">${B('핀 등록', { icon: 'link', cls: 'w100', at: act('register-pin') })}</div></div>`;
+      return `<section style="padding:${page ? '4px 16px 0' : '0'}">${input}<div class="mt12">${mapBox(inner, page ? 216 : 190, `border:${bd};border-radius:16px`)}</div><div class="mt16">${list}</div>${note}${buttons}</section>`;
+    }
     const confirm = `${B(label, { icon: page ? 'pin' : '', ifill: 'white', cls: 'w100', at: act('choose'), off: find.on < 0 })}`, byHand = page ? `<button type="button" class="btn g8 f15 w8 w100" ${act('manual')} style="height:52px;border-radius:15px;border:2px dashed ${C.edge}">${ic('edit', 21, 'yellow')}직접 입력</button>` : '';
     return page ? `<section class="px16 pt4 pb14">${input}</section>${mapBox(w, 236, `border-top:${bd};border-bottom:${bd}`)}<section class="px16 pt18">${list}<div class="mt12">${byHand}</div><div class="mt18">${confirm}</div></section>`
       : `${input}<div class="mt12">${mapBox(w, 190, `border:${bd};border-radius:16px`)}</div><div class="mt16">${list}</div><div class="row g10 mt16"><div class="no" style="width:128px">${B('직접 입력', { k: 'w', cls: 'w100', fs: 15, at: act('manual') })}</div><div class="grow">${confirm}</div></div>`;
@@ -167,8 +182,8 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
     const now = row.place ? { ...(row.candidate?.place === row.place ? row.candidate : { place: row.place, location: row.location }), current: true } : null;
     find = { query: query || row.place, rows: now ? [now] : [], on: now ? 0 : -1, busy: false, asked: false, job: null }; lookAt(now);
     finder ||= S.screen({ id: 'itineraryFinder', kind: 'page', side: true, width: () => deskQuery.matches ? 390 : 560, plain: true, back: true, title: () => draft()?.id || draft()?.place ? '장소 변경' : '장소 찾기', draw: finderBody, after: at => { placeFinder(finder, at); candidateMap(finder.find('[data-look-map]')); },
-      onClose: () => { find?.job?.abort(); find = null; if (manual?.isOpen()) manual.close(); if (guest) { guest = null; return; } if (form?.isOpen()) { form.draw(); if (!draft()?.place && !draft()?.touched) close(); } },
-      acts: { close: () => finder.close(), dismiss: () => { finder.close(); }, wipe: () => { find.query = ''; finder.draw(); finder.find('#itineraryPlaceInput')?.focus(); }, result: target => { find.on = Number(target.dataset.n); lookAt(find.rows[find.on]); finder.draw(); }, choose: () => choose(find.rows[find.on]), manual: openManual },
+      onClose: () => { if (pinScreen?.isOpen()) pinScreen.close(); find?.job?.abort(); find = null; if (manual?.isOpen()) manual.close(); if (guest) { guest = null; return; } if (form?.isOpen()) { form.draw(); if (!draft()?.place && !draft()?.touched) close(); } },
+      acts: { close: () => finder.close(), dismiss: () => { finder.close(); }, wipe: () => { find.query = ''; finder.draw(); finder.find('#itineraryPlaceInput')?.focus(); }, result: target => { find.on = Number(target.dataset.n); lookAt(find.rows[find.on]); finder.draw(); }, choose: () => choose(find.rows[find.on]), manual: openManual, 'register-pin': openPin },
       inputs: { query: target => { const had = Boolean(find.query); find.query = target.value; if (had !== Boolean(find.query)) finder.draw(); } } });
     finder.open({ focusTitle: Boolean(now) });
     if (!finder.dialog.skForm) { finder.dialog.skForm = true; finder.dialog.addEventListener('submit', event => { event.preventDefault(); search(); }); finder.dialog.addEventListener('click', keepForMap); }
@@ -191,7 +206,7 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
       && (other.googlePlaceId || other.placeId || '') === (row.googlePlaceId || row.placeId || ''))).slice(0, 6);
     run.rows = [...fresh.slice(0, 1), ...base, ...fresh.slice(1), ...(ask && !fresh.some(row => row.source === 'coordinate-text') ? [ask] : [])]; run.on = fresh.length ? 0 : ask ? run.rows.length - 1 : -1; lookAt(run.rows[run.on]); finder.draw();
   }
-  function choose(row) {
+  function choose(row, { pinOnly = false } = {}) {
     if (!row) return;
     if (row.plusCode) {
       const { plusCode, ...pin } = row;
@@ -202,10 +217,89 @@ ${row.voucherFile ? `<div class="row g8 mt12 bg-mintL b px12" style="height:56px
     const to = draft();
     if (!row.current) {
       const { current, ...candidate } = row; to.candidate = candidate; to.place = candidate.place; to.location = candidate.location || candidate.place;
-      if (!to.id && to.theme === 'sightseeing' && !to.touched) { to.theme = window.TripLog.shared.placeText.theme(to.place); }
+      if (!pinOnly && !to.id && to.theme === 'sightseeing' && !to.touched) { to.theme = window.TripLog.shared.placeText.theme(to.place); }
       touch();
     }
-    finder.close(); form.draw(); form.find('#itineraryPlaceName')?.closest('.sk-body')?.querySelector('h1')?.focus({ preventScroll: true });
+    if (finder?.isOpen()) finder.close(); form.draw(); form.find('#itineraryPlaceName')?.closest('.sk-body')?.querySelector('h1')?.focus({ preventScroll: true });
+  }
+
+  /* ---- A shared pin changes only the location of this draft ---- */
+  function pinBody({ page, pad }) {
+    const { row, value, busy, point, failed } = pinEntry;
+    const header = `<div class="row g10 p14 r16 bg-lilacL">${ic('pin', 25, 'white', C.blue)}<div class="grow"><div class="f18 w8 lh24" style="overflow-wrap:anywhere">${esc(row.place)}</div><div class="f14 w6 c-sub lh20 mt4 keep">일정 이름은 그대로 두고 위치만 바꿔요.</div></div></div>`;
+    const input = `<label class="row mt18 mb8 w8 f16" for="itineraryPinLink">구글맵 공유 링크</label>
+      <div class="row g8"><div class="row grow bg-white b r12 px12 H48">
+      <input class="sk-input grow f16" id="itineraryPinLink" data-in="link" value="${esc(value)}" placeholder="https://maps.app.goo.gl/…" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" aria-describedby="itineraryPinStatus"></div>
+      ${B(failed ? '다시 붙여넣기' : '붙여넣기', { k: 'w', cls: 'bg-lilacL no', st: 'padding:0 11px', h: 48, fs: 14, at: act('paste') })}</div>`;
+    const preview = point ? `<div class="rel b r16 hid mt16 bg-wash" style="height:clamp(160px,26vh,238px)" data-pin-preview data-key="pin-preview" data-hold></div>` : '';
+    const status = point ? `<div class="row g8 bg-mintL c-green r12 px12 py10 w8 f15">${ic('check', 19, '', C.green)}위치 확인됨</div>
+      <div class="row g8 mt14 f15 w7 lh22">${ic('pin', 20, 'pink')}<span class="grow" style="overflow-wrap:anywhere">${esc(point.location)}</span></div>`
+      : failed ? `<div class="row g8 bg-pinkL c-red r12 p12 w7 f14 lh20">${ic('alert', 19, '', C.red)}좌표를 찾지 못했어요. 구글맵에서 위치를 선택하고 공유 링크를 복사해 주세요.</div>`
+      : busy ? `<div class="row g8 bg-skyL c-blue r12 p12 w7 f14">${ic('refresh', 18, '', C.blue)}위치 확인 중</div>`
+      : '<div class="f14 c-sub w6">공유 링크를 붙여넣어 주세요.</div>';
+    return `<section style="padding:${page ? 4 : 0}px ${pad}px 4px">${header}${input}${preview}
+      <div role="status" class="mt12" id="itineraryPinStatus">${status}</div>
+      ${point ? '<div class="bg-skyL r12 p12 mt16 f14 w6 lh20 keep">일정 편집에서 저장하면 적용돼요.</div>' : ''}
+      <div class="mt18">${B('이 핀 사용', { k: point ? 'y' : 's', cls: 'w100', at: act('use'), off: !point })}</div></section>`;
+  }
+  function clearPinRequest() {
+    clearTimeout(pinEntry?.timer);
+    pinEntry?.job?.abort();
+  }
+  function readPin(value) {
+    clearPinRequest();
+    const job = new AbortController(), run = pinEntry = { row: draft(), value, job, busy: Boolean(value.trim()) };
+    pinScreen.draw();
+    if (!run.busy) return;
+    run.timer = setTimeout(async () => {
+      const point = await Places().resolveSharedPin(value.trim(), job.signal).catch(() => null);
+      if (job.signal.aborted || pinEntry !== run || draft() !== run.row || !pinScreen.isOpen()) return;
+      run.point = point; run.busy = false; run.failed = !point;
+      pinScreen.draw();
+    }, 250);
+  }
+  async function pastePin() {
+    const run = pinEntry;
+    let value;
+    try { value = await navigator.clipboard.readText(); } catch (_) { /* Native paste is still available. */ }
+    if (pinEntry !== run || !pinScreen.isOpen()) return;
+    if (value?.trim()) readPin(value.trim().slice(0, 4096));
+    else {
+      const input = pinScreen.find('#itineraryPinLink');
+      input.focus(); input.select();
+      toast({ title: '입력란에 직접 붙여넣어 주세요', icon: 'link', tone: 'sky' });
+    }
+  }
+  function applyPin() {
+    const { point, row } = pinEntry;
+    if (!point || row !== draft() || row.tripId !== state.id || !canEdit()) return;
+    pinScreen.close();
+    choose({ ...point, place: row.place }, { pinOnly: true });
+  }
+  function openPin(from) {
+    if (!draft()?.place || guest || !canEdit()) return;
+    if (renaming) finishName();
+    pinEntry = { row: draft(), value: '' };
+    pinScreen ||= S.screen({
+      id: 'itineraryPin', kind: 'page', side: true, plain: true, back: true, title: '핀 등록',
+      width: () => deskQuery.matches ? 390 : 560, draw: pinBody,
+      after: at => {
+        placeFinder(pinScreen, at);
+        // Reserve space for the preview and confirmation before the link resolves.
+        if (deskQuery.matches) {
+          const panel = pinScreen.dialog;
+          const top = Math.min(parseFloat(panel.style.getPropertyValue('--sk-top')), Math.max(16, innerHeight - 748));
+          panel.style.setProperty('--sk-top', top + 'px');
+          panel.style.minHeight = Math.max(0, (form.dialog.getBoundingClientRect().bottom - top)) + 'px';
+        }
+        const item = pinEntry.point;
+        if (item) candidateMap(pinScreen.find('[data-pin-preview]'), { item, key: item.mapQuery });
+      },
+      inputs: { link: target => readPin(target.value) },
+      acts: { paste: pastePin, use: applyPin },
+      onClose: () => { clearPinRequest(); pinEntry = null; },
+    });
+    pinScreen.open({ returnFocus: from });
   }
 
   /* ---- By hand ---- */
